@@ -18,12 +18,7 @@ use windows_sys::Win32::{
 
 use crate::{TitleMode, Window};
 
-pub fn foreground(
-    idle_limit: u32,
-    title_apps: &[String],
-    title_mode: &TitleMode,
-) -> Option<Window> {
-    // Inspect the input desktop instead of recording windows from a lock screen or secure desktop.
+pub fn is_afk(idle_limit: u32) -> Option<bool> {
     if !is_default_input_desktop() {
         return None;
     }
@@ -31,11 +26,13 @@ pub fn foreground(
         cbSize: size_of::<LASTINPUTINFO>() as u32,
         dwTime: 0,
     };
-    if unsafe { GetLastInputInfo(&mut input) } == 0
-        || unsafe { GetTickCount() }.wrapping_sub(input.dwTime) >= idle_limit
-    {
+    if unsafe { GetLastInputInfo(&mut input) } == 0 {
         return None;
     }
+    Some(unsafe { GetTickCount() }.wrapping_sub(input.dwTime) >= idle_limit)
+}
+
+pub fn foreground(title_apps: &[String], title_mode: &TitleMode) -> Option<Window> {
     let window = unsafe { GetForegroundWindow() };
     if window.is_null() {
         return None;

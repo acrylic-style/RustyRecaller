@@ -1,9 +1,13 @@
 import { useMemo, useState } from 'react'
 import type { TimelineEvent } from './timeline.ts'
 
-const PAGE_SIZE = 50
+const HOUR = 3_600_000
+const MARK_LIMIT = 240
 const timestamp = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',
+})
+const axisTime = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
 })
 
 function describe(event: TimelineEvent) {
@@ -12,50 +16,123 @@ function describe(event: TimelineEvent) {
     const value = payload?.[name]
     return typeof value === 'string' ? value : ''
   }
-
   switch (event.type) {
+    case 'presence.interval': {
+      const status = payload?.afk === true ? 'AFK' : 'Active'
+      return { lane: 'Presence', label: status, detail: '', colorKey: status }
+    }
     case 'window.active':
-      return { label: 'Window activity', detail: [field('app'), field('title')].filter(Boolean).join(' · ') }
+      return { lane: 'Active window', label: field('app') || 'Window', detail: field('title'), colorKey: field('app') }
     case 'ide.file_activated':
-      return { label: 'File opened', detail: field('relativePath') }
+      return { lane: 'VS Code · ' + (field('workspace') || 'Unknown workspace'), label: field('relativePath') || 'File opened', detail: '', colorKey: field('workspace') }
     case 'git.branch_switched':
-      return { label: 'Git branch switch', detail: [field('repository'), field('branch')].filter(Boolean).join(' · ') }
     case 'git.commit':
-      return { label: 'Git commit', detail: [field('repository'), field('branch'), field('commit').slice(0, 8)].filter(Boolean).join(' · ') }
+      return { lane: 'Git', label: event.type === 'git.commit' ? 'Commit' : 'Branch switch',
+        detail: [field('repository'), field('branch'), field('commit').slice(0, 8)].filter(Boolean).join(' · '),
+        colorKey: field('repository') }
     default:
-      return { label: event.type, detail: '' }
+      return { lane: 'Other activity', label: event.type, detail: '', colorKey: event.type }
   }
 }
 
+function color(key: string) {
+  if (key === 'AFK') return '#b3bdcc'
+  if (key === 'Active') return '#8ce1b5'
+  let hash = 0
+  for (const character of key) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0
+  return `hsl(${hash % 360} 65% 72%)`
+}
+
 export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
-  const [requestedPage, setPage] = useState(0)
-  const ordered = useMemo(() => events
-    .map(event => ({ event, time: Date.parse(event.occurredAt) }))
-    .sort((a, b) => b.time - a.time || a.event.eventId.localeCompare(b.event.eventId)), [events])
-  const pageCount = Math.ceil(ordered.length / PAGE_SIZE)
-  const page = Math.min(requestedPage, Math.max(0, pageCount - 1))
-  const start = page * PAGE_SIZE
-  const visible = ordered.slice(start, start + PAGE_SIZE)
+  const [hours, setHours] = useState(6)
+  const [offset, setOffset] = useState(0)
+  const [detail, setDetail] = useState('')
+  const { records, first, last, devices } = useMemo(() => {
+    let first = Infinity
+    let last = -Infinity
+    const devices = new Set<string | undefined>()
+    const records = events.map(event => {
+      const start = Date.parse(event.occurredAt)
+      const endValue = (event.payload as { endedAt?: unknown } | null)?.endedAt
+      const end = typeof endValue === 'string' ? Date.parse(endValue) : NaN
+      const stop = Number.isFinite(end) && end > start ? end : start
+      first = Math.min(first, start)
+      last = Math.max(last, stop)
+      devices.add(event.deviceId)
+      return { event, start, stop }
+    }).sort((a, b) => a.start - b.start)
+    return { records, first, last, devices }
+  }, [events])
+  const span = hours * HOUR
+  const latestEnd = Math.ceil((last + 1) / span) * span
+  const maxOffset = Math.max(0, Math.ceil((latestEnd - first) / span) - 1)
+  const page = Math.min(offset, maxOffset)
+  const end = latestEnd - page * span
+  const start = end - span
+  const lanes = useMemo(() => {
+    const lanes = new Map<string, { name: string; marks: {
+      id: string; left: number; width: number; label: string; text: string; background: string
+    }[] }>()
+    for (const { event, start: onset, stop } of records) {
+      if (onset >= end) break
+      if (stop < start || (stop === start && onset < start)) continue
+      const { lane, label, detail, colorKey } = describe(event)
+      const key = JSON.stringify([lane, event.deviceId])
+      const name = devices.size > 1 ? `${lane} · ${event.deviceId?.slice(0, 8) || 'Unknown device'}` : lane
+      const row = lanes.get(key) ?? { name, marks: [] }
+      lanes.set(key, row)
+      const left = (Math.max(onset, start) - start) / span * 100
+      const width = (Math.min(stop, end) - Math.max(onset, start)) / span * 100
+      const when = timestamp.format(onset) + (stop > onset ? ' – ' + timestamp.format(stop) : '') + ' UTC'
+      row.marks.push({
+        id: event.eventId, left, width, label,
+        text: [label, detail, when].filter(Boolean).join(' · '), background: color(colorKey),
+      })
+    }
+    return [...lanes.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name))
+  }, [records, devices, start, end, span])
+
+  function showPage(nextPage: number) {
+    setDetail('')
+    setOffset(nextPage)
+  }
 
   return <section className="panel" aria-labelledby="timeline-heading">
-    <h2 id="timeline-heading">Timeline (UTC)</h2>
-    {!visible.length ? <p className="timeline-empty">No events to display.</p> : <>
-      <ol className="timeline-list">
-        {visible.map(({ event, time }) => {
-          const { label, detail } = describe(event)
-          return <li key={event.eventId}>
-            <time dateTime={event.occurredAt}>{timestamp.format(time)}</time>
-            <div><strong>{label}</strong>{detail && <div className="timeline-detail">{detail}</div>}</div>
-          </li>
-        })}
-      </ol>
-      <div className="results-bar timeline-pagination">
-        <span aria-live="polite">{(start + 1).toLocaleString()}–{(start + visible.length).toLocaleString()} of {ordered.length.toLocaleString()}</span>
-        {pageCount > 1 && <nav className="inline-actions" aria-label="Timeline pages">
-          <button className="quiet" disabled={page === 0} onClick={() => setPage(page - 1)}>Newer</button>
-          <button className="quiet" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>Older</button>
-        </nav>}
+    <h2 id="timeline-heading">Activity timeline</h2>
+    {!records.length ? <p className="timeline-detail">No events to display.</p> : <>
+      <div className="card-heading timeline-controls">
+        <label>Time window<select value={hours} onChange={event => {
+          setHours(Number(event.target.value))
+          showPage(0)
+        }}>
+          <option value={0.25}>15 minutes</option><option value={1}>1 hour</option><option value={6}>6 hours</option><option value={24}>24 hours</option>
+        </select></label>
+        <nav className="inline-actions" aria-label="Timeline time window">
+          <button className="quiet" disabled={page >= maxOffset} onClick={() => showPage(page + 1)}>Earlier</button>
+          <button className="quiet" disabled={page <= 0} onClick={() => showPage(page - 1)}>Later</button>
+        </nav>
       </div>
+      <p className="timeline-detail">{timestamp.format(start)} – {timestamp.format(end)} UTC</p>
+      {lanes.length ? <div className="timeline-chart">
+        <div className="timeline-row"><span /><div className="timeline-axis">
+          {Array.from({ length: 5 }, (_, i) => <span key={i}>{axisTime.format(start + span * i / 4)}</span>)}
+        </div></div>
+        {lanes.map(([key, { name, marks }]) => {
+          const step = Math.max(1, Math.ceil(marks.length / MARK_LIMIT))
+          return <div className="timeline-row" key={key}>
+            <div className="timeline-lane-name">{name}{step > 1 && <small>{Math.ceil(marks.length / step)} / {marks.length} shown · narrow time window</small>}</div>
+            <div className="timeline-track">
+              {marks.filter((_, index) => index % step === 0).map(mark => <button
+                key={mark.id} className="timeline-mark" title={mark.text} aria-label={mark.text}
+                style={{ left: mark.left + '%', width: `max(3px, ${mark.width}%)`, background: mark.background }}
+                onFocus={() => setDetail(mark.text)} onClick={() => setDetail(mark.text)}>
+                {mark.width >= 8 ? mark.label : ''}
+              </button>)}
+            </div>
+          </div>
+        })}
+      </div> : <p className="timeline-detail">No events in this time window.</p>}
+      {detail && <p className="timeline-detail" role="status">{detail}</p>}
     </>}
   </section>
 }

@@ -12,20 +12,20 @@ export function activate(context: vscode.ExtensionContext) {
   const sourceId = randomUUID()
   let sending = false
   let pending = false
-  let pendingPath: string | undefined
+  let pendingFile: { relativePath: string; workspace: string } | undefined
   let stopped = false
 
-  function publish(relativePath?: string) {
+  function publish(file?: typeof pendingFile) {
     if (stopped) return
     if (sending) {
       pending = true
-      pendingPath = relativePath ?? pendingPath
+      pendingFile = file ?? pendingFile
       return
     }
     const enabled = vscode.workspace.isTrusted && context.workspaceState.get<boolean>(consent)
     const folders = enabled ? (vscode.workspace.workspaceFolders ?? [])
       .filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath) : []
-    const message = JSON.stringify({ sourceId, folders, relativePath: enabled ? relativePath : undefined }) + '\n'
+    const message = JSON.stringify({ sourceId, folders, ...(enabled ? file : undefined) }) + '\n'
     if (Buffer.byteLength(message) > 65536) return
 
     sending = true
@@ -38,10 +38,10 @@ export function activate(context: vscode.ExtensionContext) {
     pipe.once('close', () => {
       sending = false
       if (pending) {
-        const path = pendingPath
+        const file = pendingFile
         pending = false
-        pendingPath = undefined
-        publish(path)
+        pendingFile = undefined
+        publish(file)
       }
     })
   }
@@ -53,13 +53,13 @@ export function activate(context: vscode.ExtensionContext) {
     if (uri.scheme !== 'file' || !folder || folder.uri.scheme !== 'file') return
     const relativePath = relative(folder.uri.fsPath, uri.fsPath).replaceAll('\\', '/')
     if (!relativePath || relativePath.split('/').includes('..') || relativePath.includes(':')) return
-    publish(relativePath)
+    publish({ relativePath, workspace: folder.name })
   }
 
   const timer = setInterval(() => publish(), 5000)
   context.subscriptions.push(
     { dispose: () => { stopped = true; clearInterval(timer) } },
-    vscode.workspace.onDidChangeWorkspaceFolders(() => { pendingPath = undefined; publish() }),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => { pendingFile = undefined; publish() }),
     vscode.window.onDidChangeActiveTextEditor(record),
     vscode.commands.registerCommand('rustyrecaller.enable', async () => {
       if (!vscode.workspace.isTrusted || !vscode.workspace.workspaceFolders?.length) return
@@ -69,7 +69,7 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand('rustyrecaller.disable', async () => {
       await context.workspaceState.update(consent, false)
-      pendingPath = undefined
+      pendingFile = undefined
       publish()
     }),
   )

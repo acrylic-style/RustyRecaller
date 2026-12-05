@@ -28,6 +28,7 @@ pub struct WorkspaceUpdate {
     #[serde(default)]
     pub folders: Vec<PathBuf>,
     relative_path: Option<String>,
+    workspace: Option<String>,
 }
 
 pub struct IdePipe {
@@ -158,7 +159,7 @@ impl WorkspaceUpdate {
             "schemaVersion": 1,
             "eventId": uuid::Uuid::new_v4().to_string(),
             "occurredAt": chrono::Utc::now(),
-            "payload": { "relativePath": relative_path },
+            "payload": { "relativePath": relative_path, "workspace": self.workspace },
         }))
     }
 }

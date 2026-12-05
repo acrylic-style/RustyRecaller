@@ -61,12 +61,14 @@ a { color: var(--accent); }
 .card-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .card-heading h2 { display: inline; margin: 0; }
 .collection-details .filters { margin-bottom: 0; }
-.timeline-list { list-style: none; margin: 0; padding: 0; background: var(--inset); border: 1px solid var(--border); border-radius: 8px; }
-.timeline-list li { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 4px 16px; padding: 9px 12px; overflow-wrap: anywhere; }
-.timeline-list li + li { border-top: 1px solid var(--divider); }
-.timeline-list time { font-variant-numeric: tabular-nums; }
-.timeline-detail, .timeline-empty { color: var(--muted); }
-.timeline-pagination { border-top: 0; }
-@media (max-width: 520px) {
-  .timeline-list li { grid-template-columns: minmax(0, 1fr); }
-}
+.timeline-detail { color: var(--muted); overflow-wrap: anywhere; }
+.timeline-controls label { display: flex; align-items: center; gap: 8px; }
+.timeline-chart { border: 1px solid var(--border); border-radius: 8px; background: var(--inset); }
+.timeline-row { display: grid; grid-template-columns: minmax(80px, 22%) minmax(0, 1fr); align-items: stretch; }
+.timeline-row + .timeline-row { border-top: 1px solid var(--divider); }
+.timeline-lane-name { padding: 7px 9px; overflow-wrap: anywhere; }
+.timeline-lane-name small { display: block; color: var(--muted); }
+.timeline-axis { display: flex; justify-content: space-between; gap: 2px; padding: 4px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.timeline-track { position: relative; min-height: 34px; border-left: 1px solid var(--divider); background: repeating-linear-gradient(to right, transparent 0 calc(25% - 1px), var(--divider) calc(25% - 1px) 25%); }
+.timeline-mark { position: absolute; top: 5px; bottom: 5px; padding: 0 2px; border: 0; border-radius: 3px; text-align: left; overflow: hidden; white-space: nowrap; font-size: 12px; }
+.timeline-mark:hover, .timeline-mark:focus-visible { z-index: 1; }

@@ -115,6 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut collector = Collector::default();
     let mut config = None;
+    let mut presence = None;
     let mut repositories = HashMap::<PathBuf, git::Repository>::new();
     let mut workspaces = HashMap::<uuid::Uuid, (Instant, HashSet<PathBuf>)>::new();
     let mut git_enabled = false;
@@ -122,7 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut next_git_poll = Instant::now();
     let mut stdout = io::stdout().lock();
     loop {
-        let window = match receive.recv_timeout(Duration::from_millis(250)) {
+        let status = match receive.recv_timeout(Duration::from_millis(250)) {
             Ok(Command::Start {
                 afk_minutes,
                 title_apps,
@@ -150,17 +151,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Err(RecvTimeoutError::Timeout) => config
                 .as_ref()
-                .and_then(|(idle, titles, mode)| windows::foreground(*idle, titles, mode)),
+                .and_then(|(idle, _, _)| windows::is_afk(*idle)),
             Err(RecvTimeoutError::Disconnected) => {
                 if let Some(event) = collector.observe(None, Utc::now()) {
                     serde_json::to_writer(&mut stdout, &event)?;
                     writeln!(stdout)?;
                 }
+                record_presence(&mut stdout, &mut presence, None, Utc::now())?;
                 return Ok(());
             }
         };
-        let active = window.is_some();
-        if let Some(event) = collector.observe(window, Utc::now()) {
+        let now = Utc::now();
+        record_presence(&mut stdout, &mut presence, status, now)?;
+        let active = status == Some(false);
+        let window = config
+            .as_ref()
+            .filter(|_| active)
+            .and_then(|(_, titles, mode)| windows::foreground(titles, mode));
+        if let Some(event) = collector.observe(window, now) {
             serde_json::to_writer(&mut stdout, &event)?;
             writeln!(stdout)?;
             stdout.flush()?;
@@ -209,6 +217,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stdout.flush()?;
         }
     }
+}
+
+#[cfg(windows)]
+fn record_presence(
+    mut output: impl std::io::Write,
+    presence: &mut Option<(bool, DateTime<Utc>)>,
+    status: Option<bool>,
+    now: DateTime<Utc>,
+) -> std::io::Result<()> {
+    if presence.as_ref().map(|(afk, _)| *afk) == status {
+        return Ok(());
+    }
+    if let Some((afk, start)) = std::mem::replace(presence, status.map(|afk| (afk, now))) {
+        serde_json::to_writer(
+            &mut output,
+            &serde_json::json!({
+                "schemaVersion": 1,
+                "eventId": uuid::Uuid::new_v4().to_string(),
+                "type": "presence.interval",
+                "occurredAt": start,
+                "payload": { "afk": afk, "endedAt": now.max(start) },
+            }),
+        )?;
+        writeln!(output)?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 #[cfg(not(windows))]
