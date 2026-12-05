@@ -72,3 +72,21 @@ a { color: var(--accent); }
 .timeline-track { position: relative; min-height: 34px; border-left: 1px solid var(--divider); background: repeating-linear-gradient(to right, transparent 0 calc(25% - 1px), var(--divider) calc(25% - 1px) 25%); }
 .timeline-mark { position: absolute; top: 5px; bottom: 5px; padding: 0 2px; border: 0; border-radius: 3px; text-align: left; overflow: hidden; white-space: nowrap; font-size: 12px; }
 .timeline-mark:hover, .timeline-mark:focus-visible { z-index: 1; }
+.timeline-tooltip {
+  position: fixed;
+  z-index: 20;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px #0008;
+  padding: 10px 13px;
+}
+.timeline-tooltip strong { display: flex; align-items: baseline; gap: 8px; }
+.timeline-tooltip strong span { flex: 0 0 8px; height: 8px; border-radius: 50%; }
+.timeline-tooltip-detail { margin-top: 4px; }
+.timeline-tooltip-time { margin-top: 6px; color: var(--muted); font-size: 12px; }

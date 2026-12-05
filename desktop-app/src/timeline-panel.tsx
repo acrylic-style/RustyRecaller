@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { TimelineEvent } from './timeline.ts'
 
 const HOUR = 3_600_000
@@ -47,6 +48,18 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
   const [hours, setHours] = useState(6)
   const [offset, setOffset] = useState(0)
   const [detail, setDetail] = useState('')
+  const [hover, setHover] = useState<{ id: string; x: number; y: number; above: boolean } | null>(null)
+
+  useEffect(() => {
+    if (!hover) return
+    const close = () => setHover(null)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [hover])
   const { records, first, last, devices } = useMemo(() => {
     let first = Infinity
     let last = -Infinity
@@ -71,7 +84,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
   const start = end - span
   const lanes = useMemo(() => {
     const lanes = new Map<string, { name: string; marks: {
-      id: string; left: number; width: number; label: string; text: string; background: string
+      id: string; left: number; width: number; label: string; detail: string; when: string; text: string; background: string
     }[] }>()
     for (const { event, start: onset, stop } of records) {
       if (onset >= end) break
@@ -85,15 +98,18 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
       const width = (Math.min(stop, end) - Math.max(onset, start)) / span * 100
       const when = timestamp.format(onset) + (stop > onset ? ' – ' + timestamp.format(stop) : '') + ' UTC'
       row.marks.push({
-        id: event.eventId, left, width, label,
+        id: event.eventId, left, width, label, detail, when,
         text: [label, detail, when].filter(Boolean).join(' · '), background: color(colorKey),
       })
     }
     return [...lanes.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name))
   }, [records, devices, start, end, span])
 
+  const hoveredMark = hover ? lanes.map(([, lane]) => lane.marks.find(mark => mark.id === hover.id)).find(Boolean) : undefined
+
   function showPage(nextPage: number) {
     setDetail('')
+    setHover(null)
     setOffset(nextPage)
   }
 
@@ -123,8 +139,16 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
             <div className="timeline-lane-name">{name}{step > 1 && <small>{Math.ceil(marks.length / step)} / {marks.length} shown · narrow time window</small>}</div>
             <div className="timeline-track">
               {marks.filter((_, index) => index % step === 0).map(mark => <button
-                key={mark.id} className="timeline-mark" title={mark.text} aria-label={mark.text}
+                key={mark.id} className="timeline-mark" aria-label={mark.text}
                 style={{ left: mark.left + '%', width: `max(3px, ${mark.width}%)`, background: mark.background }}
+                onPointerEnter={event => {
+                  if (event.pointerType === 'touch') return
+                  const { top, bottom } = event.currentTarget.getBoundingClientRect()
+                  const above = window.innerHeight - bottom < Math.min(180, top)
+                  setHover({ id: mark.id, x: event.clientX, y: above ? top : bottom, above })
+                }}
+                onPointerLeave={() => setHover(null)}
+                onKeyDown={event => { if (event.key === 'Escape') setHover(null) }}
                 onFocus={() => setDetail(mark.text)} onClick={() => setDetail(mark.text)}>
                 {mark.width >= 8 ? mark.label : ''}
               </button>)}
@@ -132,6 +156,18 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
           </div>
         })}
       </div> : <p className="timeline-detail">No events in this time window.</p>}
+      {hover && hoveredMark && createPortal(
+        <div className="timeline-tooltip" aria-hidden="true" style={{
+          left: `clamp(8px, ${hover.x - 16}px, max(8px, calc(100vw - 328px)))`,
+          top: hover.above ? undefined : hover.y + 8,
+          bottom: hover.above ? window.innerHeight - hover.y + 8 : undefined,
+          maxHeight: Math.max(0, (hover.above ? hover.y : window.innerHeight - hover.y) - 16),
+        }}>
+          <strong><span style={{ background: hoveredMark.background }} />{hoveredMark.label}</strong>
+          {hoveredMark.detail && <div className="timeline-tooltip-detail">{hoveredMark.detail}</div>}
+          <div className="timeline-tooltip-time">{hoveredMark.when}</div>
+        </div>, document.body,
+      )}
       {detail && <p className="timeline-detail" role="status">{detail}</p>}
     </>}
   </section>
