@@ -8,6 +8,14 @@ export function retentionDays(value: string | undefined, fallback: number) {
   return Number(value)
 }
 
+export function backupRetentionDays(value: string | undefined) {
+  if (!value) return null
+  if (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 365_000) {
+    throw new Error('BACKUP_RETENTION_DAYS must be a positive integer no greater than 365000')
+  }
+  return Number(value)
+}
+
 export async function expireHistory(db: Sql, days: number) {
   if (days === 0) return
   const candidates = await db`

@@ -6,10 +6,26 @@ export interface TimelineEvent {
   deviceId?: string
 }
 
-export function appUsage(events: TimelineEvent[], date: string) {
+export function utcDateRange(from: string, through: string) {
+  const start = from ? Date.parse(from + 'T00:00:00Z') : -Infinity
+  const end = through ? Date.parse(through + 'T00:00:00Z') + 86_400_000 : Infinity
+  return start < end ? { start, end } : null
+}
+
+type DateRange = NonNullable<ReturnType<typeof utcDateRange>>
+
+export function matchesDateRange(event: TimelineEvent, range: DateRange) {
+  const start = Date.parse(event.occurredAt)
+  if (start >= range.start && start < range.end) return true
+  if (start >= range.start || event.type !== 'window.active') return false
+  const endedAt = (event.payload as { endedAt?: unknown } | null)?.endedAt
+  return typeof endedAt === 'string' && Date.parse(endedAt) > range.start
+}
+
+export function appUsage(events: TimelineEvent[], range: DateRange | null) {
+  if (!range) return []
   const totals = new Map<string, number>()
-  const dayStart = date ? Date.parse(date + 'T00:00:00Z') : -Infinity
-  const dayEnd = date ? dayStart + 86_400_000 : Infinity
+  const { start: dayStart, end: dayEnd } = range
   for (const event of events) {
     if (event.type !== 'window.active' || !event.payload || typeof event.payload !== 'object') continue
     const { app, endedAt } = event.payload as Record<string, unknown>

@@ -209,7 +209,9 @@ export function SummaryPanel({ events, session, signal }: {
     {preview && <>
       <p>Grouping: {preview.label}</p>
       <p>Destination: {preview.provider.label} · {preview.provider.model}</p>
-      {mode !== 'local' && <p>The provider may retain input and output under its data policy.
+      {mode !== 'local' && <p>{mode === 'standard'
+        ? 'OpenAI’s default abuse-monitoring retention is up to 30 days, subject to exceptions and project settings. RustyRecaller does not store the request or response on the server.'
+        : 'The provider may retain input and output under its data policy.'}
         {preview.provider.policy && <> <a href={preview.provider.policy} target="_blank" rel="noopener noreferrer">Provider data policy</a></>}</p>}
       <ul className="preview">
         {preview.events.map(event => <li key={event.ref}>

@@ -7,7 +7,7 @@ import type { Sql } from 'postgres'
 import { syncRoutes } from './sync.ts'
 import { authRoutes } from './auth.ts'
 
-export function createApp(db: Sql, cursorSecret: string, opaqueServerSetup: string, ai?: AiConfig) {
+export function createApp(db: Sql, cursorSecret: string, opaqueServerSetup: string, ai?: AiConfig, backupRetentionDays: number | null = null) {
   const app = new Hono<{ Variables: { requestId: string } }>()
   app.use('*', async (c, next) => {
     const requestId = crypto.randomUUID()
@@ -27,7 +27,7 @@ export function createApp(db: Sql, cursorSecret: string, opaqueServerSetup: stri
   })
   app.get('/health', c => c.json({ ok: true }))
   app.route('/v1/sync', syncRoutes(db, cursorSecret))
-  app.route('/v1/auth', authRoutes(db, opaqueServerSetup))
+  app.route('/v1/auth', authRoutes(db, opaqueServerSetup, backupRetentionDays))
   if (ai) app.route('/v1/ai', aiRoutes(db, ai))
   return app
 }

@@ -1,0 +1,36 @@
+# Enable PostgreSQL TLS with: docker compose -f compose.yaml -f compose.tls.yaml up -d db
+services:
+  db:
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        install -o postgres -g postgres -m 0600 /tls-input/server.key /run/postgres-tls/server.key
+        install -o postgres -g postgres -m 0644 /tls-input/server.crt /run/postgres-tls/server.crt
+        exec docker-entrypoint.sh "$$@"
+      - postgres-tls
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/run/postgres-tls/server.crt
+      - -c
+      - ssl_key_file=/run/postgres-tls/server.key
+      - -c
+      - hba_file=/etc/postgresql/pg_hba_tls.conf
+    environment:
+      PGSSLMODE: require
+    tmpfs:
+      - /run/postgres-tls
+    volumes:
+      - type: bind
+        source: ${POSTGRES_TLS_DIR:-./data/postgres-tls}
+        target: /tls-input
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./postgres/pg_hba_tls.conf:/etc/postgresql/pg_hba_tls.conf:ro
+  api:
+    environment:
+      DATABASE_URL: postgres://rustyrecaller:${POSTGRES_PASSWORD}@db:5432/rustyrecaller?sslmode=require

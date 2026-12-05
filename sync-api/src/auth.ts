@@ -14,7 +14,7 @@ const registrationFinish = z.object({ handle, registrationRecord: encoded, wrapp
 const loginStart = z.object({ handle, startLoginRequest: encoded })
 const loginFinish = z.object({ challengeId: z.uuid(), finishLoginRequest: encoded })
 
-export function authRoutes(db: Sql, serverSetup: string) {
+export function authRoutes(db: Sql, serverSetup: string, backupRetentionDays: number | null = null) {
   const app = new Hono<DeviceEnv>()
   const authenticate = deviceAuth(db)
   app.use('*', bodyLimit({ maxSize: 8192 }))
@@ -121,6 +121,8 @@ export function authRoutes(db: Sql, serverSetup: string) {
     if (!session) return c.json({ error: 'unauthorized' }, 401)
     return c.json(session)
   })
+
+  app.get('/deletion-policy', authenticate, c => c.json({ backupRetentionDays }))
 
   app.get('/devices', authenticate, async c => {
     const devices = await db`

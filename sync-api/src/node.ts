@@ -3,7 +3,7 @@ import postgres from 'postgres'
 import { log } from './log.ts'
 import { migrate } from './migrate.ts'
 import { createApp } from './index.ts'
-import { expireHistory, retentionDays } from './retention.ts'
+import { backupRetentionDays, expireHistory, retentionDays } from './retention.ts'
 
 const { PORT = '3000', HISTORY_RETENTION_DAYS, OPENAI_API_KEY, AI_MODEL } = process.env
 function requiredEnv(name: string) {
@@ -15,6 +15,7 @@ function requiredEnv(name: string) {
 const db = postgres(requiredEnv('DATABASE_URL'))
 const cursorSecret = requiredEnv('CURSOR_SECRET')
 const opaqueServerSetup = requiredEnv('OPAQUE_SERVER_SETUP')
+const backupDays = backupRetentionDays(process.env.BACKUP_RETENTION_DAYS)
 await migrate(db)
 const days = retentionDays(HISTORY_RETENTION_DAYS, 0)
 
@@ -34,6 +35,6 @@ if (Boolean(OPENAI_API_KEY) !== Boolean(AI_MODEL)) {
 }
 const ai = OPENAI_API_KEY && AI_MODEL ? { apiKey: OPENAI_API_KEY, model: AI_MODEL } : undefined
 void runRetention()
-serve({ fetch: createApp(db, cursorSecret, opaqueServerSetup, ai).fetch, port: Number(PORT) }, address => {
+serve({ fetch: createApp(db, cursorSecret, opaqueServerSetup, ai, backupDays).fetch, port: Number(PORT) }, address => {
   log('info', 'server_listening', { port: address.port, standardAiEnabled: Boolean(ai), retentionDays: days })
 })

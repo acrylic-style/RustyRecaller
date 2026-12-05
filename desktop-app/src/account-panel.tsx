@@ -17,6 +17,7 @@ export function AccountPanel({ session, onDeleted, onBusy }: {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [action, setAction] = useState<'password' | 'delete'>('password')
+  const [backupDays, setBackupDays] = useState<number | null>(null)
   const client = authClient(session.server, apiRequest)
 
   async function run(operation: () => Promise<void>) {
@@ -80,7 +81,18 @@ export function AccountPanel({ session, onDeleted, onBusy }: {
       })}>Revoke access</button>}
     </li>)}</ul>}
     <label>Account action<select value={action} disabled={busy} onChange={event => {
-      setAction(event.target.value === 'delete' ? 'delete' : 'password')
+      const next = event.target.value === 'delete' ? 'delete' : 'password'
+      setAction(next)
+      if (next === 'delete') {
+        setBackupDays(null)
+        void apiRequest(session.server + '/v1/auth/deletion-policy', {
+          headers: { authorization: 'Bearer ' + session.token },
+        }).then(async response => {
+          if (!response.ok) return
+          const { backupRetentionDays } = await response.json()
+          if (Number.isInteger(backupRetentionDays) && backupRetentionDays > 0) setBackupDays(backupRetentionDays)
+        }).catch(() => {})
+      }
       setError('')
       setStatus('')
     }}>
@@ -93,7 +105,10 @@ export function AccountPanel({ session, onDeleted, onBusy }: {
         <label>New password<input name="nextPassword" type="password" required autoComplete="new-password" /></label>
         <label>Confirm new password<input name="confirmPassword" type="password" required autoComplete="new-password" /></label>
       </> : <>
-        <p>Deletion removes active server data and disables sync on all devices. Copies on other devices remain until removed there. Encrypted backups may retain copies until their configured expiry.</p>
+        <p>Deletion removes active server data and disables sync on all devices. Copies on other devices remain until removed there.</p>
+        <p>{backupDays === null
+          ? 'Encrypted backups may retain copies. Ask the server operator for the retention period.'
+          : `Encrypted backups may retain copies for up to ${backupDays} days.`}</p>
         <label>Type your handle to confirm<input name="confirmHandle" autoComplete="off" required /></label>
       </>}
       <button disabled={busy}>{action === 'password' ? 'Change password' : 'Permanently delete account'}</button>

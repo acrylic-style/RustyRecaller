@@ -13,7 +13,7 @@ npm run env:init
 
 既に `.env` がある場合、このコマンドは上書きしません。不足分は [.env.example](../.env.example) の生成コマンドで補ってください。既存 DB のパスワードと OPAQUE のサーバー設定は引き継ぎます。Compose 内の `DATABASE_URL` は `POSTGRES_PASSWORD` から構成されます。
 
-`SYNC_API_IMAGE` は公開済みリリースの GHCR パスとタグを指定します。例は `ghcr.io/your-org/rustyrecaller-sync-api:0.1.0` です。
+`SYNC_API_IMAGE` は公開済みリリースの GHCR パスとタグを指定します。例は `ghcr.io/acrylic-style/rustyrecaller-sync-api:0.1.0` です。
 
 ```sh
 docker compose up -d --wait
@@ -42,6 +42,27 @@ docker compose exec ollama ollama pull qwen2.5:3b
 
 ## Cloudflare Workers
 
+### Compose の PostgreSQL を Hyperdrive に接続する
+
+DB ホスト名（例 `db.example.com`）を SAN に含む証明書を発行し、リポジトリ直下の
+`data/postgres-tls/` に証明書チェーンを `server.crt`、パスフレーズなしの秘密鍵を
+`server.key` として置きます。別ディレクトリを使う場合は
+`POSTGRES_TLS_DIR` にホスト側の絶対パスを設定します。
+
+```sh
+docker compose -f compose.yaml -f compose.tls.yaml up -d --wait db
+```
+
+同じ Compose で同期 API も運用している場合は、起動時に両方のファイルを指定して
+`up -d --wait db api` を実行します。既存の DB データディレクトリを使います。
+TLS 用の接続ルールは DB の既存の `pg_hba.conf` に代わって適用され、TCP 接続には
+TLS と SCRAM パスワード認証が必要です。証明書を置き換えた後は DB を再起動すると反映されます。
+
+Hyperdrive では証明書と同じホスト名を指定します。公開 CA の証明書は既定の
+`require`、プライベート CA の場合は CA 証明書を登録して `verify-full` を使います。
+公開接続を使う場合は TCP 5432 の到達性を確認し、ファイアウォールで
+[Cloudflare の Hyperdrive 接続元](https://developers.cloudflare.com/hyperdrive/configuration/firewall-and-networking/) に絞ります。
+
 外部 PostgreSQL を用意し、同期・端末失効が即時に反映されるようクエリキャッシュを無効にした Hyperdrive を作ります。`sync-api/wrangler.jsonc` のバインディング ID を実際の ID に置き換えます。
 
 ```sh
@@ -65,7 +86,7 @@ SYNC_TEST_URL=http://127.0.0.1:3001 npm run verify:sync -w sync-api
 
 ## SaaS のバックアップと復元
 
-SaaS の初期運用案は、マネージド PostgreSQL の暗号化されたバックアップと WAL を7日保持する構成です。提供元と実際の保持期間が決まったら、アカウント削除画面の表示と運用設定に反映します。同期の DB には Secret Key や AI の入出力を保存しません。
+SaaS の初期運用案は、マネージド PostgreSQL の暗号化されたバックアップと WAL を7日保持する構成です。実際に DB 提供元で設定した日数を API の `BACKUP_RETENTION_DAYS` に設定します。たとえば7日なら `BACKUP_RETENTION_DAYS=7` とすると、アカウント削除画面に表示されます。この環境変数は DB のバックアップを設定・削除しません。同期の DB には Secret Key や AI の入出力を保存しません。
 
 復旧時は同期 API と期限切れ処理を止め、バックアップを公開経路から隔離した DB に復元します。すべての成功応答済みの削除・失効を含む復旧点まで WAL を適用します。元の DB またはそこまで追従したレプリカが読み取り可能であれば、書き込み停止後にマニフェストを採取し、復元先を検査します。
 
@@ -74,7 +95,11 @@ DATABASE_URL="$AUTHORITATIVE_DATABASE_URL" node sync-api/scripts/verify-restore.
 DATABASE_URL="$ISOLATED_RESTORE_DATABASE_URL" node sync-api/scripts/verify-restore.mjs check /secure/restore-manifest.json
 ```
 
-マニフェストにはアカウント・端末・イベントの ID が含まれるため、バックアップと同じアクセス制御で保管します。検査は削除済みアカウント、失効済み端末、削除マーカーと同期カーソルの巻き戻りを検出します。現在のマニフェストが取れない場合は、提供元の WAL 到達点で削除・失効を含むことを確認できるまで、復元先への同期を再開しません。実際の復元と切替は、DB 提供元を決めた後に公開前の演習で確認します。
+マニフェストにはアカウント・端末・イベントの ID が含まれるため、バックアップと同じアクセス制御で保管します。検査は削除済みアカウント、失効済み端末、削除マーカーと同期カーソルの巻き戻りを検出し、認証情報・有効な暗号文・同期操作を含む凍結時点の指紋も比較します。復元先で API やジョブを起動する前に実行してください。現在のマニフェストが取れない場合は、提供元の WAL 到達点で削除・失効を含むことを確認できるまで、復元先への同期を再開しません。実際の復元と切替は、DB 提供元を決めた後に公開前の演習で確認します。
+
+## 標準 AI のデータ保持
+
+標準 AI は OpenAI の `/v1/chat/completions` に `store: false` を指定して送信します。不正利用監視ログの既定保持期間は最大30日で、例外やプロジェクト単位のデータ設定が適用されます。公開前に本番キーが属するプロジェクトの設定と契約を確認し、追加の保持条件がある場合は送信プレビューの表示に反映します。[OpenAI API のデータ管理](https://developers.openai.com/api/docs/guides/your-data)
 
 ## AI 要約のエラー調査
 

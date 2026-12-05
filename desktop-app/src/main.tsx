@@ -11,7 +11,7 @@ import type { StoredSession } from './storage.ts'
 import { createSyncClient } from './sync.ts'
 import { AccountPanel } from './account-panel.tsx'
 import { SummaryPanel } from './summary-panel.tsx'
-import { appUsage } from './timeline.ts'
+import { appUsage, matchesDateRange, utcDateRange } from './timeline.ts'
 import type { TimelineEvent } from './timeline.ts'
 import './style.css'
 
@@ -114,7 +114,8 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   const refreshVersion = useRef(0)
   const [deleteSelection, setDeleteSelection] = useState<string[]>([])
   const [deleting, setDeleting] = useState(false)
-  const [date, setDate] = useState('')
+  const [fromDate, setFromDate] = useState('')
+  const [throughDate, setThroughDate] = useState('')
   const [status, setStatus] = useState('')
   const [removing, setRemoving] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
@@ -322,12 +323,15 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
     }
   }
 
-  const usage = useMemo(() => appUsage(events, date), [events, date])
+  const range = useMemo(() => utcDateRange(fromDate, throughDate), [fromDate, throughDate])
+  const hasFilters = Boolean(fromDate || throughDate || search.trim())
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase()
-    return events.filter(event => (!date || event.occurredAt.startsWith(date))
+    if (!range) return []
+    return events.filter(event => matchesDateRange(event, range)
       && (!needle || (event.type + ' ' + JSON.stringify(event.payload)).toLowerCase().includes(needle)))
-  }, [events, date, search])
+  }, [events, range, search])
+  const usage = useMemo(() => appUsage(filtered, range), [filtered, range])
 
   return <section className="workspace">
     <header className="workspace-header">
@@ -380,16 +384,19 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         <div className="filters history-filters">
           <label>Search history<input placeholder="App, file or branch" value={search}
             disabled={!!deleteSelection.length} onChange={event => setSearch(event.target.value)} /></label>
-          <label>Date (UTC)<input type="date" value={date} disabled={!!deleteSelection.length}
-            onChange={event => setDate(event.target.value)} /></label>
+          <label>From (UTC)<input type="date" value={fromDate} disabled={!!deleteSelection.length}
+            onChange={event => setFromDate(event.target.value)} /></label>
+          <label>Through (UTC)<input type="date" value={throughDate} disabled={!!deleteSelection.length}
+            onChange={event => setThroughDate(event.target.value)} /></label>
         </div>
+        {!range && <p role="alert">The end date must be on or after the start date.</p>}
         <div className="results-bar">
-          <span aria-live="polite"><strong>{filtered.length.toLocaleString()}</strong> {date || search.trim() ? 'matching events' : 'total events'}</span>
+          <span aria-live="polite"><strong>{filtered.length.toLocaleString()}</strong> {hasFilters ? 'matching events' : 'total events'}</span>
           <button className="quiet danger-outline" disabled={!filtered.length || deleting || quitting || !!deleteSelection.length}
-            onClick={() => setDeleteSelection(filtered.map(event => event.eventId))}>{date || search.trim() ? 'Delete matching events' : 'Delete all history'}</button>
+            onClick={() => setDeleteSelection(filtered.map(event => event.eventId))}>{hasFilters ? 'Delete matching events' : 'Delete all history'}</button>
         </div>
         {!!deleteSelection.length && <section className="confirm-box" role="alertdialog" aria-label="Confirm history deletion">
-          <p>Delete {deleteSelection.length.toLocaleString()} selected events on this device and all syncing devices?</p>
+          <p>Delete {deleteSelection.length.toLocaleString()} selected events on this device and all syncing devices? A matching activity interval is deleted in full.</p>
           <div className="inline-actions">
             <button className="danger" disabled={deleting} onClick={() => void deleteMatchingHistory()}>{deleting ? 'Deleting…' : 'Delete selected events'}</button>
             <button className="quiet" disabled={deleting} onClick={() => setDeleteSelection([])}>Cancel</button>
@@ -397,7 +404,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         </section>}
       </section>
       {usage.length > 0 && <details className="panel section-disclosure">
-        <summary>App usage {date ? `· ${date} UTC` : '· All dates'}</summary>
+        <summary>App usage</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>
       </details>}
       <SummaryPanel events={events} session={session} signal={abort.signal} />

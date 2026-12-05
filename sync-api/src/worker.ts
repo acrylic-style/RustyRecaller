@@ -1,13 +1,14 @@
 import postgres from 'postgres'
 import { log } from './log.ts'
 import { createApp } from './index.ts'
-import { expireHistory, retentionDays } from './retention.ts'
+import { backupRetentionDays, expireHistory, retentionDays } from './retention.ts'
 
 interface Env {
   HYPERDRIVE: { connectionString: string }
   CURSOR_SECRET: string
   OPAQUE_SERVER_SETUP: string
   HISTORY_RETENTION_DAYS?: string
+  BACKUP_RETENTION_DAYS?: string
   OPENAI_API_KEY?: string
   AI_MODEL?: string
 }
@@ -32,7 +33,7 @@ export default {
     const db = database(env)
     const ai = env.OPENAI_API_KEY && env.AI_MODEL ? { apiKey: env.OPENAI_API_KEY, model: env.AI_MODEL } : undefined
     try {
-      return await createApp(db, env.CURSOR_SECRET, env.OPAQUE_SERVER_SETUP, ai).fetch(request, env)
+      return await createApp(db, env.CURSOR_SECRET, env.OPAQUE_SERVER_SETUP, ai, backupRetentionDays(env.BACKUP_RETENTION_DAYS)).fetch(request, env)
     } finally {
       context.waitUntil(db.end({ timeout: 5 }))
     }
