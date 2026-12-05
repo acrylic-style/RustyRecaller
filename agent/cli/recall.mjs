@@ -16,6 +16,7 @@ const root = join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state
 const queue = join(root, 'shell-queue')
 const vault = join(root, 'shell-session')
 const service = 'rusty-recaller.service'
+const syncIntervalMs = 60_000
 const serviceFile = `[Unit]
 Description=RustyRecaller shell collection
 
@@ -201,7 +202,19 @@ function sessionRequest(socketPath, message) {
 function collectorServer(session, all, canActivate = false) {
   let unlocking = false
   let syncing
-  return createServer(socket => {
+  function syncQueue(activeSession) {
+    syncing ??= sync(activeSession).finally(() => { syncing = undefined })
+    return syncing
+  }
+
+  function autoSync() {
+    if (!session || syncing) return
+    void syncQueue(session).catch(() => {
+      console.error('Automatic sync failed. Queued events will be retried.')
+    })
+  }
+
+  const server = createServer(socket => {
     socket.setEncoding('utf8')
     socket.setTimeout(1500, () => socket.destroy())
     socket.on('error', () => {})
@@ -225,6 +238,7 @@ function collectorServer(session, all, canActivate = false) {
             session = next
             all = requestedAll
             message = 'Collection activated.'
+            autoSync()
           } finally {
             unlocking = false
           }
@@ -232,8 +246,7 @@ function collectorServer(session, all, canActivate = false) {
           throw new Error('Collection is locked. Run rusty-recaller activate.')
         } else if (kind === 'sync') {
           socket.setTimeout(0)
-          syncing ??= sync(session).finally(() => { syncing = undefined })
-          message = await syncing
+          message = await syncQueue(session)
         } else if (kind === 'record' && typeof command === 'string' && namePattern.test(command)
           && Number.isSafeInteger(started) && started >= 0
           && Number.isSafeInteger(ended) && ended >= started && ended <= Date.now() + 60_000
@@ -248,6 +261,13 @@ function collectorServer(session, all, canActivate = false) {
       }
     })
   })
+  if (canActivate) {
+    server.once('listening', () => {
+      const timer = setInterval(autoSync, syncIntervalMs).unref()
+      server.once('close', () => clearInterval(timer))
+    })
+  }
+  return server
 }
 
 function systemctl(action) {

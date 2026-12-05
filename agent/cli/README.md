@@ -54,6 +54,8 @@ eval "$(rusty-recaller hooks zsh)" # .zshrc の場合
 次回の対話シェルから、同じ Linux ユーザーの SSH 接続で収集を共有できます。
 `activate` はサービスを起動して保管庫を開き、`lock` はサービスを停止します。
 再起動後やサービス停止後は、次の `activate` までロック状態です。
+解除時と以後約1分ごとに、サービスが暗号化済みイベントを自動で同期します。
+失敗したイベントはキューに残り、次の周期で再試行します。`sync` で即時同期もできます。
 
 ```sh
 rusty-recaller activate --all
