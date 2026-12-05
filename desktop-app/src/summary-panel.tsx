@@ -183,7 +183,7 @@ export function SummaryPanel({ events, session, signal }: {
     setResult([])
   }
 
-  return <details className="summary">
+  return <details className="panel section-disclosure">
     <summary>AI summary</summary>
     <div className="filters">
       <label>From (UTC)<input type="date" value={from} disabled={busy} onChange={e => { setFrom(e.target.value); invalidate() }} /></label>

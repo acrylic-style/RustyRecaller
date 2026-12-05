@@ -66,7 +66,7 @@ export function AccountPanel({ session, onDeleted, onBusy }: {
     })
   }
 
-  return <details className="summary">
+  return <details className="panel section-disclosure">
     <summary>Account and devices</summary>
     <div className="filters">
       <button disabled={busy} onClick={() => void run(refreshDevices)}>Load signed-in devices</button>

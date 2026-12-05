@@ -329,58 +329,79 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       && (!needle || (event.type + ' ' + JSON.stringify(event.payload)).toLowerCase().includes(needle)))
   }, [events, date, search])
 
-  return <section className="panel">
-    <header>
+  return <section className="workspace">
+    <header className="workspace-header">
       <div><h1>History</h1><p>{session.handle}</p></div>
+      <div className="header-actions">
+      <button className="quiet" disabled={removing || quitting} onClick={() => void synchronize()}>Sync now</button>
       <button className="quiet" disabled={collectionBusy || accountBusy || quitting || deleting} onClick={() => removing ? void logout() : setConfirmLogout(true)}>{removing ? 'Retry sign out' : 'Sign out'}</button>
+      </div>
     </header>
     {confirmLogout && <section className="panel" role="alertdialog" aria-label="Confirm sign out">
       <p>Signing out removes all history from this device. Unsynced changes will be lost. You can download history still on the server after signing in again.</p>
-      <button disabled={accountBusy} onClick={() => void logout()}>Sign out and delete local history</button>
+      <button className="danger" disabled={accountBusy} onClick={() => void logout()}>Sign out and delete local history</button>
       <button className="quiet" onClick={() => setConfirmLogout(false)}>Cancel</button>
     </section>}
     {!removing && <>
-      <div className="filters">
-        <label>AFK minutes<input type="number" min={1} max={1440} value={afkMinutes} disabled={collecting || !settingsReady}
-          onChange={event => setAfkMinutes(Number(event.target.value))} /></label>
-        <label>Window titles<select value={titleMode} disabled={collecting || !settingsReady}
-          onChange={event => {
-            const mode = event.target.value
-            if (mode === 'allowList' || mode === 'all' || mode === 'off') setTitleMode(mode)
-          }}>
-          <option value="allowList">Allowlist only</option>
-          <option value="all">All apps</option>
-          <option value="off">Off</option>
-        </select></label>
-        {titleMode === 'allowList' && <label>Apps allowed to record titles<input placeholder="Code.exe, idea64.exe" value={titleApps}
-          disabled={collecting || !settingsReady} onChange={event => setTitleApps(event.target.value)} /></label>}
-        <label className="check"><input type="checkbox" checked={collectGit} disabled={collecting || !settingsReady}
-          onChange={event => setCollectGit(event.target.checked)} />Collect Git changes from enabled VS Code workspaces</label>
-        <button disabled={!settingsReady || quitting || collectionBusy || !Number.isInteger(afkMinutes) || afkMinutes < 1 || afkMinutes > 1440}
+      <section className="panel" aria-labelledby="collection-heading">
+        <div className="card-heading">
+          <div><h2 id="collection-heading">Collection</h2><span className="state-badge" data-active={collecting}>{collecting ? 'Recording' : 'Stopped'}</span></div>
+          <button disabled={!settingsReady || quitting || collectionBusy || !Number.isInteger(afkMinutes) || afkMinutes < 1 || afkMinutes > 1440}
           onClick={() => void toggleCollection()}>{collecting ? 'Pause collection' : 'Start collection'}</button>
-      </div>
-      <div className="filters">
-        <label>Search history<input value={search} onChange={event => setSearch(event.target.value)} /></label>
-        <label>Date (UTC)<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
-        <button onClick={() => void synchronize()}>Sync now</button>
-      </div>
-      <label className="check"><input type="checkbox" checked={autostart} disabled={quitting}
-        onChange={event => void updateAutostart(event.target.checked)} />Launch at Windows sign-in</label>
-      <AccountPanel session={session} onDeleted={logout} onBusy={setAccountBusy} />
-      <p>{filtered.length.toLocaleString()} matching events</p>
-      <button className="quiet" disabled={!filtered.length || deleting || quitting || !!deleteSelection.length}
-        onClick={() => setDeleteSelection(filtered.map(event => event.eventId))}>Delete matching history</button>
-      {!!deleteSelection.length && <section className="panel" role="alertdialog" aria-label="Confirm history deletion">
-        <p>Delete {deleteSelection.length.toLocaleString()} selected events on this device and all syncing devices?</p>
-        <button disabled={deleting} onClick={() => void deleteMatchingHistory()}>Delete selected history</button>
-        <button className="quiet" disabled={deleting} onClick={() => setDeleteSelection([])}>Cancel</button>
-      </section>}
-      <SummaryPanel events={events} session={session} signal={abort.signal} />
-      {usage.length > 0 && <details className="summary">
-        <summary>App usage</summary>
+        </div>
+        <details className="summary collection-details">
+          <summary>Collection settings</summary>
+          <div className="filters collection-fields">
+            <label>AFK minutes<input type="number" min={1} max={1440} value={afkMinutes} disabled={collecting || !settingsReady}
+              onChange={event => setAfkMinutes(Number(event.target.value))} /></label>
+            <label>Window titles<select value={titleMode} disabled={collecting || !settingsReady}
+              onChange={event => {
+                const mode = event.target.value
+                if (mode === 'allowList' || mode === 'all' || mode === 'off') setTitleMode(mode)
+              }}>
+              <option value="allowList">Allowlist only</option>
+              <option value="all">All apps</option>
+              <option value="off">Off</option>
+            </select></label>
+            {titleMode === 'allowList' && <label>Apps allowed to record titles<input placeholder="Code.exe, idea64.exe" value={titleApps}
+              disabled={collecting || !settingsReady} onChange={event => setTitleApps(event.target.value)} /></label>}
+          </div>
+          <div className="collection-options">
+            <label className="check"><input type="checkbox" checked={collectGit} disabled={collecting || !settingsReady}
+              onChange={event => setCollectGit(event.target.checked)} />Collect Git changes from enabled VS Code workspaces</label>
+            <label className="check"><input type="checkbox" checked={autostart} disabled={quitting}
+              onChange={event => void updateAutostart(event.target.checked)} />Launch at Windows sign-in</label>
+          </div>
+        </details>
+      </section>
+
+      <section className="panel" aria-labelledby="history-filter-heading">
+        <h2 id="history-filter-heading">History filters</h2>
+        <div className="filters history-filters">
+          <label>Search history<input placeholder="App, file or branch" value={search}
+            disabled={!!deleteSelection.length} onChange={event => setSearch(event.target.value)} /></label>
+          <label>Date (UTC)<input type="date" value={date} disabled={!!deleteSelection.length}
+            onChange={event => setDate(event.target.value)} /></label>
+        </div>
+        <div className="results-bar">
+          <span aria-live="polite"><strong>{filtered.length.toLocaleString()}</strong> {date || search.trim() ? 'matching events' : 'total events'}</span>
+          <button className="quiet danger-outline" disabled={!filtered.length || deleting || quitting || !!deleteSelection.length}
+            onClick={() => setDeleteSelection(filtered.map(event => event.eventId))}>{date || search.trim() ? 'Delete matching events' : 'Delete all history'}</button>
+        </div>
+        {!!deleteSelection.length && <section className="confirm-box" role="alertdialog" aria-label="Confirm history deletion">
+          <p>Delete {deleteSelection.length.toLocaleString()} selected events on this device and all syncing devices?</p>
+          <div className="inline-actions">
+            <button className="danger" disabled={deleting} onClick={() => void deleteMatchingHistory()}>{deleting ? 'Deleting…' : 'Delete selected events'}</button>
+            <button className="quiet" disabled={deleting} onClick={() => setDeleteSelection([])}>Cancel</button>
+          </div>
+        </section>}
+      </section>
+      {usage.length > 0 && <details className="panel section-disclosure">
+        <summary>App usage {date ? `· ${date} UTC` : '· All dates'}</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>
       </details>}
-
+      <SummaryPanel events={events} session={session} signal={abort.signal} />
+      <AccountPanel session={session} onDeleted={logout} onBusy={setAccountBusy} />
     </>}
     {status && <p role="status">{status}</p>}
   </section>
