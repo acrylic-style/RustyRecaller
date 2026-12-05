@@ -61,7 +61,7 @@ async function providerErrorCode(response: Response) {
   }
 }
 
-export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = fetch) {
+export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = (...args) => globalThis.fetch(...args)) {
   const app = new Hono<DeviceEnv & { Variables: { requestId: string } }>()
   app.use('*', async (c, next) => {
     await next()
@@ -86,12 +86,16 @@ export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = fetc
     let upstreamRequestId: string | undefined
     let finishReason: string | undefined
     let upstreamErrorCode: string | undefined
-    function failure(reason: string, error = 'summary_provider_failed') {
+    function failure(reason: string, error = 'summary_provider_failed', exceptionType?: string) {
       log('error', 'ai_summary_failed', {
-        requestId, provider: 'OpenAI', reason, upstreamStatus: status, upstreamRequestId, upstreamErrorCode, finishReason,
+        requestId, provider: 'OpenAI', reason, upstreamStatus: status, upstreamRequestId, upstreamErrorCode, finishReason, exceptionType,
         durationMs: Date.now() - started,
       })
       return c.json({ error, requestId }, 502)
+    }
+
+    if (!/^[\x21-\x7e]+$/.test(config.apiKey)) {
+      return failure('invalid_upstream_api_key_format')
     }
 
     let upstream: Response
@@ -116,8 +120,14 @@ export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = fetc
           ],
         }),
       })
-    } catch {
-      return failure(signal.aborted ? 'upstream_timeout' : 'upstream_connection_failed')
+    } catch (error) {
+      if (signal.aborted) return failure('upstream_timeout')
+      if (error instanceof TypeError && error.message.startsWith('Illegal invocation')) {
+        return failure('upstream_fetch_invocation_failed')
+      }
+      const exceptionType = error instanceof TypeError ? 'TypeError'
+        : error instanceof DOMException ? 'DOMException' : 'Unknown'
+      return failure('upstream_connection_failed', 'summary_provider_failed', exceptionType)
     }
     status = upstream.status
     const upstreamId = upstream.headers.get('x-request-id')
