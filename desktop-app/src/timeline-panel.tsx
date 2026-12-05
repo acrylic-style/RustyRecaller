@@ -40,6 +40,11 @@ function describe(event: TimelineEvent) {
     case 'shell.command':
       return { lane: 'Linux shell', label: field('command') || 'Command',
         detail: `${payload?.durationMs ?? '?'} ms · exit ${payload?.exitCode ?? '?'}`, colorKey: field('command') }
+    case 'git.branch_interval': {
+      const repository = field('repository') || 'Unknown repository'
+      const branch = payload?.detachedHead === true ? 'Detached HEAD' : field('branch') || 'Unknown branch'
+      return { lane: `Git Branch - ${repository}`, label: branch, detail: repository, colorKey: branch }
+    }
     case 'git.branch_switched':
     case 'git.commit':
       return { lane: 'Git', label: event.type === 'git.commit' ? 'Commit' : 'Branch switch',
@@ -94,7 +99,21 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
       devices.add(event.deviceId)
       return { event, start, stop }
     }).sort((a, b) => a.start - b.start)
-    return { records, first, last, devices }
+    const lastBranch = new Map<string, typeof records[number]>()
+    const merged = records.filter(record => {
+      const { event, start, stop } = record
+      if (event.type !== 'git.branch_interval' || !event.payload || stop <= start) return true
+      const payload = event.payload as { repository?: string; branch?: string }
+      const key = JSON.stringify([event.deviceId, payload.repository])
+      const previous = lastBranch.get(key)
+      if (previous?.stop === start && (previous.event.payload as typeof payload).branch === payload.branch) {
+        previous.stop = stop
+        return false
+      }
+      lastBranch.set(key, record)
+      return true
+    })
+    return { records: merged, first, last, devices }
   }, [events])
   const presetSpan = hours * HOUR
   const latestEnd = Math.ceil((last + 1) / presetSpan) * presetSpan

@@ -31,7 +31,7 @@ type DateRange = NonNullable<ReturnType<typeof localDateRange>>
 export function matchesDateRange(event: TimelineEvent, range: DateRange) {
   const start = Date.parse(event.occurredAt)
   if (start >= range.start && start < range.end) return true
-  if (start >= range.start || (event.type !== 'window.active' && event.type !== 'presence.interval')) return false
+  if (start >= range.start || (event.type !== 'window.active' && event.type !== 'presence.interval' && event.type !== 'git.branch_interval')) return false
   const endedAt = (event.payload as { endedAt?: unknown } | null)?.endedAt
   return typeof endedAt === 'string' && Date.parse(endedAt) > range.start
 }

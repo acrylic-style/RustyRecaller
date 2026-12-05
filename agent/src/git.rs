@@ -11,6 +11,7 @@ pub struct Repository {
     path: PathBuf,
     branch: Option<String>,
     head: Option<String>,
+    branch_interval: Option<(String, DateTime<Utc>)>,
 }
 
 impl Repository {
@@ -21,20 +22,48 @@ impl Repository {
         }
     }
 
-    pub fn poll(&mut self, now: DateTime<Utc>) -> Vec<Value> {
-        let Some(head) = text(&self.path, &["rev-parse", "--verify", "HEAD"]) else {
-            return Vec::new();
-        };
-        let branch = text(&self.path, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-            .unwrap_or_else(|| "detached HEAD".into());
-        let mut events = Vec::new();
-        let repository = self
-            .path
+    fn name(&self) -> std::borrow::Cow<'_, str> {
+        self.path
             .file_name()
             .unwrap_or(self.path.as_os_str())
-            .to_string_lossy();
-        match (&self.branch, &self.head) {
-            (Some(previous), _) if previous != &branch => {
+            .to_string_lossy()
+    }
+
+    pub fn close_branch_interval(&mut self, now: DateTime<Utc>) -> Option<Value> {
+        let (branch, start) = self.branch_interval.take()?;
+        (now > start).then(|| {
+            event(
+                "git.branch_interval",
+                start,
+                json!({
+                    "repository": self.name(), "branch": branch, "endedAt": now,
+                    "detachedHead": branch == "detached HEAD",
+                }),
+            )
+        })
+    }
+
+    pub fn poll(&mut self, now: DateTime<Utc>) -> Vec<Value> {
+        let head = text(&self.path, &["rev-parse", "--verify", "HEAD"]);
+        let Some(branch) = text(&self.path, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .or_else(|| head.as_ref().map(|_| "detached HEAD".into()))
+        else {
+            return self.close_branch_interval(now).into_iter().collect();
+        };
+        let mut events = Vec::new();
+        if self
+            .branch_interval
+            .as_ref()
+            .is_none_or(|(current, start)| {
+                current != &branch || now.signed_duration_since(*start).num_seconds() >= 30
+            })
+        {
+            events.extend(self.close_branch_interval(now));
+            self.branch_interval = Some((branch.clone(), now));
+        }
+        let repository = self.name();
+        match (&self.branch, &self.head, &head) {
+            (Some(previous), _, _) if previous != &branch => {
                 events.push(event(
                     "git.branch_switched",
                     now,
@@ -43,13 +72,8 @@ impl Repository {
                     }),
                 ));
             }
-            (Some(_), Some(previous)) if previous != &head => {
-                if git(
-                    &self.path,
-                    &["merge-base", "--is-ancestor", previous, &head],
-                )
-                .is_some()
-                {
+            (Some(_), Some(previous), Some(head)) if previous != head => {
+                if git(&self.path, &["merge-base", "--is-ancestor", previous, head]).is_some() {
                     let range = format!("{previous}..{head}");
                     let Some(commits) = text(
                         &self.path,
@@ -69,7 +93,7 @@ impl Repository {
             _ => {}
         }
         self.branch = Some(branch);
-        self.head = Some(head);
+        self.head = head;
         events
     }
 }
@@ -180,7 +204,8 @@ mod tests {
             path.canonicalize()?
         );
         let mut repo = Repository::new(path.clone());
-        assert!(repo.poll(Utc::now()).is_empty());
+        let start = Utc::now();
+        assert!(repo.poll(start).is_empty());
         std::fs::write(path.join("demo.txt"), "private text\n").unwrap();
         run(&["add", "demo.txt"]);
         run(&[
@@ -192,7 +217,7 @@ mod tests {
             "-m",
             "second",
         ]);
-        let events = repo.poll(Utc::now());
+        let events = repo.poll(start + chrono::Duration::seconds(1));
         assert_eq!(events.len(), 1);
         assert_eq!(
             events[0]["payload"]["files"],
@@ -200,7 +225,29 @@ mod tests {
         );
         assert!(!events[0].to_string().contains("private text"));
         run(&["switch", "-c", "feature"]);
-        assert_eq!(repo.poll(Utc::now())[0]["payload"]["branch"], "feature");
+        let switched = start + chrono::Duration::seconds(2);
+        let events = repo.poll(switched);
+        assert_eq!(events[0]["type"], "git.branch_interval");
+        assert_eq!(events[0]["occurredAt"], json!(start));
+        assert_eq!(events[0]["payload"]["branch"], "main");
+        assert_eq!(events[0]["payload"]["endedAt"], json!(switched));
+        assert_eq!(events[1]["type"], "git.branch_switched");
+        assert_eq!(events[1]["payload"]["branch"], "feature");
+        let checkpoint = switched + chrono::Duration::seconds(30);
+        let events = repo.poll(checkpoint);
+        assert_eq!(events[0]["occurredAt"], json!(switched));
+        assert_eq!(events[0]["payload"]["endedAt"], json!(checkpoint));
+        run(&["switch", "main"]);
+        let returned = checkpoint + chrono::Duration::seconds(1);
+        let events = repo.poll(returned);
+        assert_eq!(events[0]["occurredAt"], json!(checkpoint));
+        assert_eq!(events[0]["payload"]["branch"], "feature");
+        assert_eq!(events[1]["payload"]["branch"], "main");
+        let stopped = returned + chrono::Duration::seconds(1);
+        let closed = repo.close_branch_interval(stopped).unwrap();
+        assert_eq!(closed["occurredAt"], json!(returned));
+        assert_eq!(closed["payload"]["branch"], "main");
+        assert!(repo.close_branch_interval(stopped).is_none());
         std::fs::remove_dir_all(path)
     }
 }

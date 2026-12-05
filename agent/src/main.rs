@@ -131,6 +131,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 collect_git,
             }) => {
                 git_enabled = collect_git;
+                close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 repositories.clear();
                 workspaces.clear();
                 next_git_poll = Instant::now();
@@ -144,6 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(Command::Stop) => {
                 config = None;
+                close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 repositories.clear();
                 workspaces.clear();
                 ide = None;
@@ -158,6 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     writeln!(stdout)?;
                 }
                 record_presence(&mut stdout, &mut presence, None, Utc::now())?;
+                close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 return Ok(());
             }
         };
@@ -194,6 +197,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 stdout.flush()?;
             }
         }
+        if !active {
+            close_git_intervals(&mut stdout, repositories.values_mut(), now)?;
+            next_git_poll = Instant::now();
+        }
         if active && Instant::now() >= next_git_poll {
             next_git_poll = Instant::now() + Duration::from_secs(5);
             workspaces.retain(|_, (seen, _)| seen.elapsed() < Duration::from_secs(15));
@@ -202,6 +209,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .flat_map(|(_, roots)| roots)
                 .cloned()
                 .collect();
+            close_git_intervals(
+                &mut stdout,
+                repositories
+                    .iter_mut()
+                    .filter(|(path, _)| !roots.contains(*path))
+                    .map(|(_, repo)| repo),
+                now,
+            )?;
             repositories.retain(|path, _| roots.contains(path));
             for root in roots {
                 repositories
@@ -217,6 +232,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stdout.flush()?;
         }
     }
+}
+
+#[cfg(windows)]
+fn close_git_intervals<'a>(
+    mut output: impl std::io::Write,
+    repositories: impl Iterator<Item = &'a mut git::Repository>,
+    now: DateTime<Utc>,
+) -> std::io::Result<()> {
+    for event in repositories.filter_map(|repo| repo.close_branch_interval(now)) {
+        serde_json::to_writer(&mut output, &event)?;
+        writeln!(output)?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
