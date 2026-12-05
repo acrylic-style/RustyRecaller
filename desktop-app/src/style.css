@@ -90,3 +90,15 @@ a { color: var(--accent); }
 .timeline-tooltip strong span { flex: 0 0 8px; height: 8px; border-radius: 50%; }
 .timeline-tooltip-detail { margin-top: 4px; }
 .timeline-tooltip-time { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.timeline-chart { cursor: grab; user-select: none; touch-action: pan-y; }
+.timeline-chart[data-panning="true"], .timeline-chart[data-panning="true"] .timeline-mark { cursor: grabbing; }
+.timeline-gap { margin: 8px 12px; }
+.timeline-chart { position: relative; }
+.timeline-chart[data-zoomed="false"] { cursor: crosshair; }
+.timeline-zoom-overlay { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(80px, 22%) minmax(0, 1fr); pointer-events: none; z-index: 2; }
+.timeline-zoom-track { grid-column: 2; position: relative; }
+.timeline-selection { position: absolute; inset-block: 0; background: #93baf044; border-inline: 1px solid var(--accent); }
+[data-zoom-edge] { position: absolute; inset-block: 0; width: 8px; background: #93baf044; cursor: ew-resize; pointer-events: auto; }
+[data-zoom-edge]:hover { background: #93baf099; }
+[data-zoom-edge="start"] { left: 0; }
+[data-zoom-edge="end"] { right: 0; }

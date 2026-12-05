@@ -1,11 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { TimelineEvent } from './timeline.ts'
 
 const HOUR = 3_600_000
+const MIN_ZOOM = 1000
 const MARK_LIMIT = 240
 const timestamp = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',
+})
+const axisSeconds = new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC',
 })
 const axisTime = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
@@ -47,6 +52,11 @@ function color(key: string) {
 export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
   const [hours, setHours] = useState(6)
   const [offset, setOffset] = useState(0)
+  const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null)
+  const [selection, setSelection] = useState<{ left: number; right: number } | null>(null)
+  const axis = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ id: number; x: number; left: number; width: number; start: number; span: number; mode: 'select' | 'start' | 'end' | 'pan'; moved: boolean } | null>(null)
+  const [panning, setPanning] = useState(false)
   const [detail, setDetail] = useState('')
   const [hover, setHover] = useState<{ id: string; x: number; y: number; above: boolean } | null>(null)
 
@@ -76,12 +86,14 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
     }).sort((a, b) => a.start - b.start)
     return { records, first, last, devices }
   }, [events])
-  const span = hours * HOUR
-  const latestEnd = Math.ceil((last + 1) / span) * span
-  const maxOffset = Math.max(0, Math.ceil((latestEnd - first) / span) - 1)
+  const presetSpan = hours * HOUR
+  const latestEnd = Math.ceil((last + 1) / presetSpan) * presetSpan
+  const maxOffset = Math.max(0, Math.ceil((latestEnd - first) / presetSpan) - 1)
+  const earliestStart = latestEnd - (maxOffset + 1) * presetSpan
   const page = Math.min(offset, maxOffset)
-  const end = latestEnd - page * span
-  const start = end - span
+  const end = zoom?.end ?? latestEnd - page * presetSpan
+  const start = zoom?.start ?? end - presetSpan
+  const span = end - start
   const lanes = useMemo(() => {
     const lanes = new Map<string, { name: string; marks: {
       id: string; left: number; width: number; label: string; detail: string; when: string; text: string; background: string
@@ -110,7 +122,70 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
   function showPage(nextPage: number) {
     setDetail('')
     setHover(null)
+    setZoom(null)
     setOffset(nextPage)
+  }
+
+  function startPan(event: PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || !event.isPrimary) return
+    const bounds = axis.current?.getBoundingClientRect()
+    if (!bounds?.width || event.clientX < bounds.left || event.clientX > bounds.right) return
+    const edge = (event.target as HTMLElement).closest<HTMLElement>('[data-zoom-edge]')?.dataset.zoomEdge
+    const mode = edge === 'start' || edge === 'end' ? edge : zoom ? 'pan' : 'select'
+    drag.current = {
+      id: event.pointerId, x: event.clientX, left: bounds.left, width: bounds.width, start, span, mode, moved: false,
+    }
+  }
+
+  function selectedRange(gesture: NonNullable<typeof drag.current>, x: number) {
+    const fraction = (x - gesture.left) / gesture.width
+    const toTime = (at: number) => gesture.start + Math.max(0, Math.min(1, at)) * gesture.span
+    const original = toTime((gesture.x - gesture.left) / gesture.width)
+    const current = toTime(fraction)
+    const stop = gesture.start + gesture.span
+    const shift = (x - gesture.x) / gesture.width * gesture.span
+    if (gesture.mode === 'start') return {
+      start: Math.max(earliestStart, Math.min(stop - MIN_ZOOM, gesture.start + shift)), end: stop,
+    }
+    if (gesture.mode === 'end') return {
+      start: gesture.start, end: Math.min(latestEnd, Math.max(gesture.start + MIN_ZOOM, stop + shift)),
+    }
+    return { start: Math.min(original, current), end: Math.max(original, current) }
+  }
+
+  function movePan(event: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current
+    if (!gesture || gesture.id !== event.pointerId) return
+    const delta = event.clientX - gesture.x
+    if (!gesture.moved) {
+      if (Math.abs(delta) < 5) return
+      gesture.moved = true
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setPanning(true)
+      setHover(null)
+    }
+    if (gesture.mode === 'pan') {
+      const nextStart = Math.max(earliestStart, Math.min(latestEnd - gesture.span, gesture.start - delta / gesture.width * gesture.span))
+      setZoom({ start: nextStart, end: nextStart + gesture.span })
+      return
+    }
+    const range = selectedRange(gesture, event.clientX)
+    setSelection({
+      left: Math.max(0, (range.start - gesture.start) / gesture.span * 100),
+      right: Math.max(0, (gesture.start + gesture.span - range.end) / gesture.span * 100),
+    })
+  }
+
+  function endPan(event: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current
+    if (!gesture || gesture.id !== event.pointerId) return
+    if (event.type === 'pointerup' && gesture.moved && gesture.mode !== 'pan') {
+      const range = selectedRange(gesture, event.clientX)
+      if (range.end - range.start >= MIN_ZOOM) setZoom(range)
+    }
+    drag.current = null
+    setPanning(false)
+    setSelection(null)
   }
 
   return <section className="panel" aria-labelledby="timeline-heading">
@@ -124,14 +199,18 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
           <option value={0.25}>15 minutes</option><option value={1}>1 hour</option><option value={6}>6 hours</option><option value={24}>24 hours</option>
         </select></label>
         <nav className="inline-actions" aria-label="Timeline time window">
-          <button className="quiet" disabled={page >= maxOffset} onClick={() => showPage(page + 1)}>Earlier</button>
-          <button className="quiet" disabled={page <= 0} onClick={() => showPage(page - 1)}>Later</button>
+          {zoom && <button className="quiet" onClick={() => showPage(page)}>Reset zoom</button>}
+          <button className="quiet" disabled={!zoom && page >= maxOffset} onClick={() => showPage(Math.min(maxOffset, page + 1))}>Earlier</button>
+          <button className="quiet" disabled={!zoom && page <= 0} onClick={() => showPage(Math.max(0, page - 1))}>Later</button>
         </nav>
       </div>
       <p className="timeline-detail">{timestamp.format(start)} – {timestamp.format(end)} UTC</p>
-      {lanes.length ? <div className="timeline-chart">
-        <div className="timeline-row"><span /><div className="timeline-axis">
-          {Array.from({ length: 5 }, (_, i) => <span key={i}>{axisTime.format(start + span * i / 4)}</span>)}
+      <div className="timeline-chart" data-panning={panning} data-zoomed={!!zoom}
+        onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan}
+        onPointerCancel={endPan} onLostPointerCapture={endPan}
+        onPointerLeave={event => { if (!drag.current?.moved) endPan(event) }}>
+        <div className="timeline-row"><span /><div className="timeline-axis" ref={axis}>
+          {Array.from({ length: 5 }, (_, i) => <span key={i}>{(span < 240_000 ? axisSeconds : axisTime).format(start + span * i / 4)}</span>)}
         </div></div>
         {lanes.map(([key, { name, marks }]) => {
           const step = Math.max(1, Math.ceil(marks.length / MARK_LIMIT))
@@ -142,20 +221,27 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
                 key={mark.id} className="timeline-mark" aria-label={mark.text}
                 style={{ left: mark.left + '%', width: `max(3px, ${mark.width}%)`, background: mark.background }}
                 onPointerEnter={event => {
-                  if (event.pointerType === 'touch') return
+                  if (event.pointerType === 'touch' || drag.current?.moved) return
                   const { top, bottom } = event.currentTarget.getBoundingClientRect()
                   const above = window.innerHeight - bottom < Math.min(180, top)
                   setHover({ id: mark.id, x: event.clientX, y: above ? top : bottom, above })
                 }}
                 onPointerLeave={() => setHover(null)}
                 onKeyDown={event => { if (event.key === 'Escape') setHover(null) }}
-                onFocus={() => setDetail(mark.text)} onClick={() => setDetail(mark.text)}>
+                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setDetail(mark.text) }} onClick={() => setDetail(mark.text)}>
                 {mark.width >= 8 ? mark.label : ''}
               </button>)}
             </div>
           </div>
         })}
-      </div> : <p className="timeline-detail">No events in this time window.</p>}
+        {(zoom || selection) && <div className="timeline-zoom-overlay" aria-hidden="true">
+          <div className="timeline-zoom-track">
+            {selection && <div className="timeline-selection" style={{ left: selection.left + '%', right: selection.right + '%' }} />}
+            {zoom && <><span data-zoom-edge="start" /><span data-zoom-edge="end" /></>}
+          </div>
+        </div>}
+      {!lanes.length && <p className="timeline-detail timeline-gap">No events in this time window.</p>}
+      </div>
       {hover && hoveredMark && createPortal(
         <div className="timeline-tooltip" aria-hidden="true" style={{
           left: `clamp(8px, ${hover.x - 16}px, max(8px, calc(100vw - 328px)))`,
