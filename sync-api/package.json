@@ -1,0 +1,14 @@
+{
+  "name": "@rusty-recaller/sync-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

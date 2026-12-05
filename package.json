@@ -1,0 +1,5 @@
+{
+  "name": "rusty-recaller",
+  "private": true,
+  "workspaces": ["sync-api", "desktop-app"]
+}

@@ -1,0 +1,4 @@
+[package]
+name = "rusty-recaller-core"
+version.workspace = true
+edition.workspace = true
