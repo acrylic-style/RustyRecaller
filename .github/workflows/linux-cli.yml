@@ -1,0 +1,29 @@
+name: Linux CLI build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npm run recall:build
+      - run: ./dist/rusty-recaller-linux-${{ matrix.arch }} --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rusty-recaller-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          path: dist/rusty-recaller-linux-${{ matrix.arch }}

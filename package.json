@@ -7,6 +7,11 @@
     "extensions/vscode"
   ],
   "scripts": {
-    "env:init": "node sync-api/scripts/init-env.mjs"
+    "env:init": "node sync-api/scripts/init-env.mjs",
+    "recall": "node agent/cli/recall.mjs",
+    "recall:build": "node agent/cli/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

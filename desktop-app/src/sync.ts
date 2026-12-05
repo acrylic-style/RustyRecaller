@@ -58,6 +58,37 @@ function parsePage(value: unknown): Page {
   return { changes, nextCursor, hasMore }
 }
 
+export async function uploadPendingChanges(
+  address: string,
+  token: string,
+  store: Pick<SyncStore, 'pending' | 'acknowledge'>,
+  request: Transport = fetch,
+  signal?: AbortSignal,
+) {
+  const endpoint = parseServerUrl(address) + '/v1/sync/changes'
+  const authorization = 'Bearer ' + token
+  let uploaded = false
+  for (;;) {
+    signal?.throwIfAborted()
+    const pending = await store.pending(maxCount)
+    if (!pending.length) return uploaded
+    const { selected, body } = uploadBatch(pending)
+    const response = await request(endpoint, {
+      method: 'POST', headers: { authorization, 'content-type': 'application/json' },
+      redirect: 'error', body, signal,
+    })
+    if (!response.ok) throw new Error(`Sync upload failed (HTTP ${response.status}).`)
+    const result = await response.json()
+    const expected = selected.map(operation => operation.operationId)
+    if (!Array.isArray(result?.accepted) || result.accepted.length !== expected.length
+      || !expected.every((id, index) => id === result.accepted[index])) {
+      throw new Error('Invalid sync acknowledgment.')
+    }
+    await store.acknowledge(expected)
+    uploaded = true
+  }
+}
+
 export function createSyncClient(
   address: string,
   token: string,
@@ -67,27 +98,6 @@ export function createSyncClient(
   const endpoint = parseServerUrl(address) + '/v1/sync/changes'
   const authorization = 'Bearer ' + token
   let inFlight: Promise<void> | undefined
-
-  async function upload(signal?: AbortSignal) {
-    signal?.throwIfAborted()
-    const pending = await store.pending(maxCount)
-    if (pending.length) {
-      const { selected, body } = uploadBatch(pending)
-      const response = await request(endpoint, {
-        method: 'POST', headers: { authorization, 'content-type': 'application/json' },
-        redirect: 'error', body, signal,
-      })
-      if (!response.ok) throw new Error(`Sync upload failed (HTTP ${response.status}).`)
-      const result = await response.json()
-      const expected = selected.map(operation => operation.operationId)
-      if (!Array.isArray(result?.accepted) || result.accepted.length !== expected.length
-        || !expected.every((id, index) => id === result.accepted[index])) {
-        throw new Error('Invalid sync acknowledgment.')
-      }
-      await store.acknowledge(expected)
-    }
-    return pending.length > 0
-  }
 
   async function download(signal?: AbortSignal) {
     let cursor = await store.cursor()
@@ -110,11 +120,7 @@ export function createSyncClient(
     signal?.throwIfAborted()
     // Learn about retired events before replaying queued changes.
     await download(signal)
-    let uploaded = false
-    while (await upload(signal)) {
-      uploaded = true
-      signal?.throwIfAborted()
-    }
+    const uploaded = await uploadPendingChanges(address, token, store, request, signal)
     if (uploaded) await download(signal)
   }
 

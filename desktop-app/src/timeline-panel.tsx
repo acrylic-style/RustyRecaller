@@ -31,6 +31,9 @@ function describe(event: TimelineEvent) {
       return { lane: 'Active window', label: field('app') || 'Window', detail: field('title'), colorKey: field('app') }
     case 'ide.file_activated':
       return { lane: 'VS Code · ' + (field('workspace') || 'Unknown workspace'), label: field('relativePath') || 'File opened', detail: '', colorKey: field('workspace') }
+    case 'shell.command':
+      return { lane: 'Linux shell', label: field('command') || 'Command',
+        detail: `${payload?.durationMs ?? '?'} ms · exit ${payload?.exitCode ?? '?'}`, colorKey: field('command') }
     case 'git.branch_switched':
     case 'git.commit':
       return { lane: 'Git', label: event.type === 'git.commit' ? 'Commit' : 'Branch switch',
