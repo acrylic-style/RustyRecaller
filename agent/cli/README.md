@@ -1,14 +1,12 @@
-# Linux シェル収集 CLI
+# Linux shell collection CLI
 
-## 単体バイナリ
+## Standalone binary
 
-Linux と Node.js 26 以降のビルド環境で `npm ci` と `npm run recall:build` を実行すると、`dist/` に単体実行ファイルを生成します。GitHub Actions の **Linux CLI build** からも x64・arm64 向けにビルドできます。
+To build a standalone executable, run `npm ci` and `npm run recall:build` on Linux with Node.js 26 or later. The output is written to `dist/`. The **Linux CLI build** GitHub Actions workflow builds x64 and arm64 artifacts.
 
-配布先は glibc 対応 Linux と Bash が必要です。Node.js と npm のインストールは不要です。取得したファイルに `chmod +x` し、たとえば `./rusty-recaller-linux-x64 login https://recall.example.com my_handle git` のように使います。以下のソース実行例にある `npm run recall --` は、配布先ではバイナリ名に置き換えます。
+The target machine needs a glibc-based Linux distribution and Bash. Node.js and npm are unnecessary on that machine. Make the downloaded file executable with `chmod +x`, then run it directly. For example, run `./rusty-recaller-linux-x64 login https://recall.example.com my_handle git`. In the source-based examples below, replace `npm run recall --` with the binary path when using the standalone build.
 
-GUI のない Linux ホストで、既存アカウントの端末としてコマンド実行を記録できます。
-SSH は対話端末を割り当てて接続してください。リポジトリ直下で Node.js 24、Bash、
-npm を使います。
+The CLI records commands on a headless Linux host registered as a device on an existing account. Allocate an interactive terminal when connecting over SSH. To run from source, use Node.js 24, Bash, and npm from the repository root.
 
 ```sh
 npm ci
@@ -18,44 +16,31 @@ npm run recall -- run make check
 npm run recall -- sync
 ```
 
-`login` のハンドル以降は実行を許可するコマンド名です。
-ログイン時にアカウントのパスワード、Secret Key、専用の保管用パスフレーズを端末から入力します。
-以後の `run` と `sync` では保管用パスフレーズで端末資格情報を開きます。
+Arguments after the handle in `login` are the command allowlist. At login, enter the account password, Secret Key, and a dedicated vault passphrase in the terminal. Subsequent standalone `run` and `sync` invocations use the vault passphrase to unlock the device credentials.
 
-記録するのは `run` で明示的に実行した外部コマンドの名前・実行時刻・実行時間・終了コードです。
-引数、環境変数、標準入出力は記録しません。コマンドの標準入出力は起動元の端末につながります。
-`run` は暗号化したイベントをキューに追加し、`sync` はそのキューをアップロードします。
-同期後は同じアカウントのデスクトップで、タイムラインの **Linux shell** を確認できます。
+The CLI records the name, start time, duration, and exit code of external commands explicitly launched through `run`. Arguments, environment variables, and standard input and output are excluded from collection. The command's streams remain connected to the invoking terminal. `run` queues an encrypted event and `sync` uploads the queue. After syncing, open the **Linux shell** lane in the desktop app on the same account.
 
-状態は `${XDG_STATE_HOME:-$HOME/.local/state}/rustyrecaller` に保存します。
-端末トークンと履歴鍵は、ソルト付き scrypt で導出した鍵による AES-256-GCM で暗号化します。
-コマンドの記録は履歴鍵で暗号化してから保存し、同期成功後にキューから取り除きます。
-アカウントのパスワード、Secret Key、保管用パスフレーズは保存しません。
+State is stored in `${XDG_STATE_HOME:-$HOME/.local/state}/rustyrecaller`. Device tokens and history keys are encrypted with AES-256-GCM using a key derived with salted scrypt. Command events are encrypted with the history key before storage and removed from the queue after successful upload. The account password, Secret Key, and vault passphrase are never stored.
 
-## SSH 接続をまたいで収集する（systemd）
+## Collect across SSH connections with systemd
 
-バイナリを `~/.local/bin/rusty-recaller` に置き、同ディレクトリを PATH に追加します。
-サービスファイルをユーザー設定へインストールします。最後の SSH 接続を閉じても
-収集プロセスを維持するため、最初に linger を有効にします。
+Place the binary at `~/.local/bin/rusty-recaller` and add that directory to `PATH`. Install the user service and enable linger so collection can continue after the last SSH connection closes.
 
 ```sh
 rusty-recaller install-service
 loginctl enable-linger "$(id -un)"
 ```
 
-下記のシェル設定は、ソケットの有無に関係なくフックを読み込むようにします。
-Bash は bash-preexec を先に読み込んでください。
+Load the hooks in your shell startup file so they can detect the collector socket as soon as it becomes available. For Bash, load bash-preexec first.
 
 ```sh
-eval "$(rusty-recaller hooks zsh)" # .zshrc の場合
-# .bashrc の場合は hooks bash
+eval "$(rusty-recaller hooks zsh)" # In .zshrc
+# In .bashrc, use hooks bash.
 ```
 
-次回の対話シェルから、同じ Linux ユーザーの SSH 接続で収集を共有できます。
-`activate` はサービスを起動して保管庫を開き、`lock` はサービスを停止します。
-再起動後やサービス停止後は、次の `activate` までロック状態です。
-解除時と以後約1分ごとに、サービスが暗号化済みイベントを自動で同期します。
-失敗したイベントはキューに残り、次の周期で再試行します。`sync` で即時同期もできます。
+From the next interactive shell, SSH connections under the same Linux user share collection. `activate` starts the service and unlocks the vault, and `lock` stops the service. After a reboot or service stop, the vault remains locked until the next activation.
+
+The service automatically uploads encrypted events on unlock and about once a minute afterward. Failed uploads stay in the queue for the next attempt. Run `sync` for an immediate upload.
 
 ```sh
 rusty-recaller activate --all
@@ -63,16 +48,11 @@ rusty-recaller sync
 rusty-recaller lock
 ```
 
-許可リストで収集する場合は `--all` を省略します。
-手動で設定した `XDG_STATE_HOME` を使う場合は、ユーザーサービスにも同じ値を設定してください。
-解除時は `rusty-recaller uninstall-service` でユーザーサービスを停止・削除し、シェルの読み込み行を削除します。
-保管庫、イベントキュー、linger の設定は保持されます。
+Omit `--all` to use the allowlist. If you set a custom `XDG_STATE_HOME`, configure the same value for the user service. To remove the integration, run `rusty-recaller uninstall-service` and remove the hook-loading line from your shell startup file. The vault, event queue, and linger setting are retained.
 
-## Bash / zsh の対話セッションで自動収集する
+## Collect within a Bash or zsh session
 
-バイナリを `rusty-recaller` という名前で PATH に置きます。Bash 5 以上では
-[bash-preexec](https://github.com/rcaloras/bash-preexec) をセットアップし、`~/.bashrc` の
-bash-preexec 読み込み行より後ろに以下を追加します。
+Put the binary on `PATH` as `rusty-recaller`. For Bash 5 or later, set up [bash-preexec](https://github.com/rcaloras/bash-preexec) and add the following after the line that loads it in `~/.bashrc`.
 
 ```bash
 if [ -n "$RUSTY_RECALLER_SOCKET" ]; then
@@ -80,7 +60,7 @@ if [ -n "$RUSTY_RECALLER_SOCKET" ]; then
 fi
 ```
 
-zsh では `~/.zshrc` に以下を追加します。
+For zsh, add the following to `~/.zshrc`.
 
 ```zsh
 if [ -n "$RUSTY_RECALLER_SOCKET" ]; then
@@ -96,20 +76,13 @@ rusty-recaller sync
 exit
 ```
 
-既存のログインはそのまま使えます。シェルが zsh なら `session zsh --all` を使います。
-`--all` を省略するとログイン時に指定した許可リストに従います。
-許可リスト外のコマンドもシェルが通常どおり実行します。
-`--all` でも記録対象は安全に判別できる単純な対話コマンドに限ります。
-パイプ、リダイレクト、複合構文、引用符を含む行やバックグラウンドジョブはスキップします。
-エイリアスを実行した場合は入力した名前を使います。
+An existing login works as-is. For zsh, use `session zsh --all`. Without `--all`, the allowlist supplied at login applies. Commands outside the allowlist still execute normally. Even in `--all` mode, collection is limited to simple interactive commands that can be identified safely. Pipelines, redirections, compound syntax, lines containing quotes, and background jobs are skipped. For aliases, the collector records the name as typed.
 
-保管用パスフレーズの入力は `session` の開始時に一度だけです。
-セッション内の `sync` も追加の入力なしで実行でき、終了すると再度入力が必要になります。
-シェルから収集プロセスに渡すのはコマンド名、時刻、終了コードだけです。
+Enter the vault passphrase once at the start of `session`. Running `sync` in that session needs no further input. Starting a new session after exiting requires unlocking the vault again. The shell passes only the command name, timing information, and exit code to the collector.
 
-### 解除とアンインストール
+### Disable and uninstall
 
-1. 送信したいキューがあれば `rusty-recaller sync` を実行し、`exit` で収集セッションを終了します。
-2. `~/.bashrc` または `~/.zshrc` に追加した条件ブロックを削除します。bash-preexec をこの機能のためだけに導入した場合は、その読み込み行も削除できます。
-3. バイナリを PATH から外します。端末の登録も解除する場合は、デスクトップの端末管理から Linux 端末を失効させます。
-4. 保存データが不要なら、状態ディレクトリの `shell-session` と `shell-queue` を削除します。未送信イベントも消えます。
+1. If there are queued events you want to upload, run `rusty-recaller sync`, then run `exit` to end the collection session.
+2. Remove the conditional block you added to `~/.bashrc` or `~/.zshrc`. If you installed bash-preexec solely for RustyRecaller, you can remove its loading line too.
+3. Remove the binary from `PATH`. To unregister the device, revoke the Linux device from the desktop app's device settings.
+4. If you no longer need the local data, remove `shell-session` and `shell-queue` from the state directory. This also removes unsynced events.

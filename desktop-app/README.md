@@ -1,6 +1,6 @@
-# Windows MVP の確認
+# Windows MVP verification
 
-Rust、Node.js 24、Git、Tauri 2 の Windows 前提ツール（MSVC と WebView2）を用意します。リポジトリのルートで以下を実行すると、Tauri が同じターゲット向けの収集エージェントをビルドして同梱します。
+Install Rust, Node.js 24, Git, and the Tauri 2 prerequisites for Windows (MSVC and WebView2). Run the following commands from the repository root. Tauri builds and bundles the collector for the same target as the desktop application.
 
 ```powershell
 npm ci
@@ -9,17 +9,17 @@ npm run tauri -w desktop-app -- dev
 npm run tauri -w desktop-app -- build
 ```
 
-VS Code で開発用拡張を起動する場合は `code --extensionDevelopmentPath="$PWD/extensions/vscode"` を使います。収集対象の信頼済みワークスペースを開き、コマンドパレットで `RustyRecaller: Enable File and Git Tracking for This Workspace` を実行します。
+To launch the development extension in VS Code, run `code --extensionDevelopmentPath="$PWD/extensions/vscode"`. Open a trusted workspace you want to track and run **RustyRecaller: Enable File and Git Tracking for This Workspace** from the Command Palette.
 
-## 2台での受け入れ確認
+## Two-device acceptance test
 
-1. 同じ HTTPS 同期サーバーに接続し、端末 A でアカウントと Secret Key を作成する。端末 B は同じハンドル、パスワード、Secret Key でログインする。
-2. A でウィンドウタイトルのモードを選び、収集を開始する。Git は収集を許可した VS Code のローカルワークスペースから自動検出する。アプリ切替、同じウィンドウのタイトル変更、VS Code のファイル切替、Git のブランチ切替とコミットを発生させる。画面ロック、AFK、トレイからの一時停止で利用区間が閉じることも確認する。
-3. A を一度オフラインにしてイベントを記録し、再接続後に B で同期する。B で履歴を検索し、対象件数を確認する。一括削除して両端末の対象件数が減ることを確認する。
-4. B で要約の期間を選び、プレビューから項目を外して送信する。要約結果に参照イベント件数が表示されることを確認する。
-5. A で未同期の記録を作ってログアウトし、注意表示を確認する。完了後は `%LOCALAPPDATA%\dev.rustyrecaller.desktop\session` 配下に履歴 DB と関連ファイルが残らず、Windows 資格情報マネージャーの RustyRecaller セッションも消えていることを確認する。再ログイン後にサーバーに残る履歴を再取得する。
-6. ウィンドウを閉じてもトレイから再表示でき、トレイの完全終了で収集エージェントが終了することを確認する。自動起動を有効にして Windows に再ログインし、アプリが起動することを確認する。
+1. Connect both devices to the same HTTPS sync server. Create an account and Secret Key on device A, then sign in on device B with the same handle, password, and Secret Key.
+2. Select a window-title collection mode on A and start collection. Git repositories are discovered from local VS Code workspaces where tracking is enabled. Switch apps, change a title in the same window, switch files in VS Code, and switch a Git branch and make a commit. Verify that locking the screen, going AFK, or pausing collection from the tray closes the active interval.
+3. Take A offline and record events. Reconnect A and sync on B. Search history on B and verify the matching count. Bulk-delete the matching events and verify that the count drops on both devices.
+4. On B, select a date range for a summary, exclude some items from the preview, and submit it. Verify that the summary shows the number of referenced events.
+5. Create an unsynced record on A and sign out. Verify that the warning appears. After sign-out, verify that the history database and related files are gone from `%LOCALAPPDATA%\dev.rustyrecaller.desktop\session` and that Windows Credential Manager no longer has the RustyRecaller session. Sign in again and retrieve the history still retained on the server.
+6. Close the window and reopen it from the tray. Verify that quitting from the tray stops the collector. Enable launch at sign-in, sign in to Windows again, and verify that the app starts.
 
-## GitHub Actions で Windows インストーラーを作る
+## Build a Windows installer with GitHub Actions
 
-リポジトリの Actions で `Windows MVP build` を手動実行できます。Windows x64 の NSIS インストーラーを作り、インストーラー内に収集エージェントが入っていることを確認した上で `rustyrecaller-windows-x64` アーティファクトを出力します。2台での操作確認は上記の手順を使用します。
+Run the **Windows MVP build** workflow manually from the repository's Actions tab. It builds a Windows x64 NSIS installer, verifies that the collector is bundled, and uploads the `rustyrecaller-windows-x64` artifact. Use the steps above to verify behavior on two devices.

@@ -1,55 +1,55 @@
-# RustyRecaller 仕様書
+# RustyRecaller Specification
 
-## 目的
+## Purpose
 
-RustyRecaller は、ソフトウェア開発者や IT 運用担当者が複数端末での作業を振り返るためのツール。アプリの利用区間、IDE で開いていたファイル、Git の変更概要を履歴画面で件数とアプリ利用時間を確認できる。登録済み端末で履歴を検索し、期間を指定して AI に要約させることで、作業の再開、日報、引き継ぎに使えるようにする。
+RustyRecaller helps software developers and IT operators review their work across devices. It collects app usage intervals, files opened in an IDE, and Git change summaries. The history screen shows matching event counts and app usage time. Users can search history on registered devices and generate AI summaries for a selected date range to resume work, prepare daily reports, or hand off tasks.
 
-Windows 向けの MVP を先行し、macOS 対応と Linux での収集は後から追加する。SaaS と OSS セルフホストで同じデスクトップアプリと同期 API を使う。Windows 実機での受け入れ検証と、本番向けのデプロイ・復元検証は別途行う。
+The MVP targets Windows first. macOS support and Linux collection are planned separately. The SaaS and open-source self-hosted editions share the desktop application and sync API. Acceptance tests on Windows hardware and production deployment and recovery tests are performed separately.
 
-## MVP の利用フロー
+## MVP user workflow
 
-1. Windows 端末で接続先を選び、ログインして端末を登録する。収集する情報源と対象を設定する。
-2. デスクトップアプリが収集エージェントを起動し、収集したイベントをローカル履歴に追加する。接続が回復したら未送信分を同期できる。
-3. 別の Windows 端末を登録し、暗号化された履歴をダウンロードして端末上で復号する。履歴を期間や検索語で絞り込み、対象件数の確認と一括削除ができる。
-4. 要約する期間を選び、送信先と入力内容を確認して実行する。結果に各項目の参照イベント件数を表示する。
+1. Select a server, sign in on a Windows device, and register the device. Configure which sources and activities to collect.
+2. The desktop app starts the collector and adds captured events to local history. Unsent events can sync once connectivity returns.
+3. Register another Windows device, download encrypted history, and decrypt it on that device. Filter history by date range and search terms, review the matching count, and delete matching events in bulk.
+4. Select the date range to summarize, review the destination and input, and generate the summary. The result shows the number of referenced events for each item.
 
-## 収集と表示
+## Collection and display
 
-| 情報源 | MVP の記録項目と条件 |
+| Source | MVP fields and collection rules |
 | --- | --- |
-| Windows の前面ウィンドウ | アプリ名と利用区間。ウィンドウタイトルは「許可リストのみ」（既定）、「すべて」、「オフ」から端末ごとに選べる。タイトルを収集する場合は、同じウィンドウ内のタイトル変化を反映する。ロック中と離席中の計測は停止する |
-| VS Code | 有効化したワークスペースで、アクティブなファイルの相対パスと切り替え時刻を記録する。ファイル本文は読み取らない |
-| Git | 収集を許可したローカル VS Code ワークスペースのフォルダーから Git ルートを検出する。Git 収集は既定で有効で、端末設定から停止できる。対象リポジトリのブランチ切替、コミット時刻、変更ファイル、追加・削除行数を記録する。パッチ本文は MVP の収集範囲外 |
+| Windows foreground window | App name and usage interval. Each device can collect window titles for allowlisted apps only (default), for all apps, or turn title collection off. When enabled, title changes within the same window are recorded. Measurement pauses while the screen is locked or the user is AFK. |
+| VS Code | The active file's relative path and the time the user switched to it in enabled workspaces. File contents are excluded from collection. |
+| Git | Detect Git roots from local VS Code workspace folders where tracking is permitted. Git collection is enabled by default and can be turned off in device settings. Record branch switches, commit times, changed files, and added and deleted line counts for tracked repositories. Patch contents are outside the MVP collection scope. |
 
-履歴画面はイベントを個別に一覧表示せず、端末のタイムゾーンでの開始日と終了日を両端含めて検索語と組み合わせ、絞り込んだ件数を表示する。日付は片方だけでも指定できる。範囲に重なる利用区間の時間は範囲内だけを集計し、削除時は該当区間全体を削除する。削除時は確認画面を開いた時点の対象を一括で処理する。アプリ利用時間は記録した利用区間から集計する。検索と絞り込みは端末上で実行する。
+The history screen displays counts instead of a list of individual events. Users can combine search terms with an inclusive date range in the device's time zone. Either date boundary can be omitted. Usage totals include only the portion of each interval inside the selected range. Bulk deletion removes each matching interval in full and applies to the set captured when the confirmation opened. App usage time is calculated from recorded usage intervals. Search and filtering run on the device.
 
-macOS ではアプリ切替の取得とウィンドウタイトルの取得を分け、タイトル取得の権限がない場合は取得可能なアプリ情報で記録する。Linux シェル連携では許可されたコマンドの名前、実行時間、終了コードに絞る。引数、環境変数、標準入出力は取得せず、安全に識別できない実行はスキップする。GUI を持たないエージェントの共通処理は Windows・Linux・macOS を対象とし、収集元ごとに対応 OS を定める。
+On macOS, app switching and window-title collection are handled separately. When title access is unavailable, the collector uses the available app information. Linux shell integration is limited to the names, durations, and exit codes of allowed commands. It excludes arguments, environment variables, and standard input and output, and skips executions that cannot be identified safely. Shared headless collector logic targets Windows, Linux, and macOS, with platform support defined per source.
 
-離席判定はユーザー設定の分数を使う。MVP の既定値は5分。マウス・キーボードのどちらにも入力がない状態が設定時間に達したら AFK とし、前面ウィンドウの利用区間を閉じる。入力が再開し、画面がロックされていなければ新しい区間を開始する。入力内容やキー列は記録しない。
+The AFK threshold is configurable in minutes and defaults to five minutes in the MVP. If neither mouse nor keyboard input occurs for that period, mark the user as AFK and close the foreground window interval. Start a new interval when input resumes and the screen is unlocked. Input contents and key sequences are excluded from collection.
 
-### 収集の開始と停止
+### Start and stop collection
 
-初回はユーザーが収集を開始する。ウィンドウを閉じてもトレイで収集を続け、トレイに収集状態と一時停止・完全終了の操作を表示する。一時停止、完全終了、画面ロック、ログアウトでは収集を止め、進行中の利用区間を閉じる。Windows ログイン時の自動起動は設定で有効にできる。
+The user starts collection the first time. Collection continues in the system tray after the window closes. The tray shows collection status and provides controls to pause collection or quit the app. Pausing, quitting, locking the screen, or signing out stops collection and closes any open usage interval. Launch at Windows sign-in is available in settings.
 
-## 端末登録・暗号化・同期
+## Device registration, encryption, and sync
 
-- 認証にはユーザーが決めたハンドル、Secret Key、パスワードを使う。ハンドルはアカウントごとに一意で、ASCII の小文字英字・数字・アンダースコアで構成する。空文字は不可とし、最大32文字（`^[a-z0-9_]{1,32}$`）。パスキー、OTP、その他の二段階認証は MVP の範囲外。
-- Secret Key は初回登録時にクライアントが安全な乱数で生成し、端末の資格情報ストアに保存する。利用者が控えを安全に保管し、新端末でハンドル、Secret Key、パスワードを入力する。サーバーには Secret Key 自体を送信・保存せず、Secret Key は作成後に変更・再発行できない。運営による履歴の復号・復旧は提供しない。
-- 認証には `@serenity-kit/opaque` を使う。端末は Secret Key を鍵に、用途識別子とパスワードを HMAC-SHA-256 で処理して OPAQUE の入力を作る。履歴鍵を包む AES-256-GCM 鍵は OPAQUE の export key から HKDF-SHA-256 で導出する。サーバーには OPAQUE の登録情報と暗号化済み履歴鍵を保存する。
-- 端末上でイベントを暗号化してから同期する。イベント本文にはタイトル、ファイル名、リポジトリ情報、イベント時刻を含む。サーバーには暗号化されたイベントと、アカウント・端末・同期カーソルなどの運用メタデータが残る。サービスの運用上、通信時刻や転送量も観測できる。
-- 同期 API はユーザーと端末を認可する。送信の再試行でイベントを重複登録しないようにし、暗号化済みバッチの保存とカーソルの更新を PostgreSQL の同一トランザクションで確定する。
-- デスクトップアプリは履歴を SQLite に保存する。検索インデックスと、履歴に保存する要約も履歴と同じ暗号化の境界で扱う。
-- デスクトップアプリは同期 API の URL を設定できる。セルフホストのログイン、端末登録、同期はセルフホストの環境内で完結する。
+- Authentication uses a user-chosen handle, a Secret Key, and a password. Handles are unique per account and consist of one to 32 lowercase ASCII letters, digits, or underscores (`^[a-z0-9_]{1,32}$`). Passkeys, OTPs, and other two-factor authentication methods are outside the MVP scope.
+- At initial registration, the client generates the Secret Key using a cryptographically secure random source and saves it in the device credential store. Users must keep a copy safe and enter their handle, Secret Key, and password on a new device. The Secret Key itself stays off the server and cannot be changed or reissued after creation. Operators cannot decrypt or recover user history.
+- Authentication uses `@serenity-kit/opaque`. The device uses the Secret Key as the HMAC-SHA-256 key and processes a purpose identifier and the password to obtain the OPAQUE input. It derives the AES-256-GCM wrapping key from the OPAQUE export key using HKDF-SHA-256. The server stores the OPAQUE registration record and encrypted history key.
+- Devices encrypt events before syncing. Event bodies include titles, file names, repository information, and event times. The server retains encrypted events and operational metadata such as accounts, devices, and sync cursors. The service can observe request timing and transfer sizes.
+- The sync API authorizes users and devices. Retries must avoid duplicate event registration. Encrypted batch storage and cursor updates commit in the same PostgreSQL transaction.
+- The desktop app stores history in SQLite. Search indexes and summaries saved to history follow the same encryption boundary as history.
+- Users can configure the sync API URL in the desktop app. Self-hosted sign-in, device registration, and sync operate within the self-hosted environment.
 
-### 履歴の解錠とログアウト
+### Unlock history and sign out
 
-初回登録後は OS の資格情報ストアで保護した鍵を使い、同じ Windows ユーザーで起動したときに履歴を開ける。再ログインにはハンドル、パスワード、Secret Key が必要となる。
+After initial registration, the app can open history when launched as the same Windows user using a key protected by the OS credential store. Signing in again requires the handle, password, and Secret Key.
 
-ログアウト前に、未同期の記録があればこの端末から失われることを表示する。ログアウト時は収集と同期を停止し、実行中の処理を終了してから、ローカルの暗号化済み履歴 DB、関連ファイル、検索インデックス、保存済み要約、未送信キューを必ず削除する。メモリ上の鍵を破棄し、端末に保存した鍵・Secret Key・同期資格情報も削除する。削除を完了できなければ失敗を表示して再試行できるようにする。ログアウト後はサーバーに残っている同期済み履歴を再ログインして取得できる。
+Before sign-out, warn users that unsynced records will be lost from this device. When signing out, stop collection and sync, allow in-flight operations to finish, and delete the local encrypted history database, related files, search indexes, saved summaries, and upload queue. Discard in-memory keys and remove saved keys, the Secret Key, and sync credentials from the device. If deletion fails, report the failure and allow a retry. After signing in again, users can retrieve synced history that the server still retains.
 
-## イベント形式と同期 API
+## Event format and sync API
 
-イベントは端末上で JSON に正規化する。共通の項目は `schemaVersion`、`eventId`、`type`、`occurredAt`、種別固有の `payload`。新規イベントには収集元の `deviceId` も暗号化する本文に含める。区間イベントの `occurredAt` は開始時刻とし、終了時刻も本文に持たせる。たとえば VS Code のイベントは次の形とする。
+Devices normalize events to JSON. Common fields are `schemaVersion`, `eventId`, `type`, `occurredAt`, and a type-specific `payload`. New events include the source `deviceId` in the encrypted body. For intervals, `occurredAt` is the start time and the body also holds the end time. A VS Code event has the following structure.
 
 ```json
 {
@@ -62,88 +62,88 @@ macOS ではアプリ切替の取得とウィンドウタイトルの取得を�
 }
 ```
 
-`schemaVersion` は復号したイベントの読み方を示す。任意項目の追加は既存バージョンで行い、項目の意味や必須構造が変わる場合はバージョンを上げる。クライアントは対応する旧版を読み、未対応のイベントは暗号化済みのまま保持して、そのページの同期を継続する。HTTP API の `/v1` は通信契約の版として別に管理する。
+`schemaVersion` identifies how to read the decrypted event. Add optional fields within the existing version and increment the version when field semantics or required structure changes. Clients read supported older versions and retain unsupported events as ciphertext while continuing to sync the page. The HTTP API's `/v1` version tracks the protocol contract separately.
 
-イベント発生時刻は UTC で記録する。端末時計のずれは表示順に影響する。同期順はアカウントごとのサーバー側の変更順を使うため、オフライン端末が過去のイベントを後から送っても取得できる。サーバー側の変更順はコミット順と整合させ、確定済みのカーソルを追い越して古い変更が確定しないようにする。
+Event times are recorded in UTC. Device clock skew can affect display order. Sync uses the server's change order for each account so it can retrieve late uploads of older events from offline devices. Server change order must be consistent with commit order so an earlier change cannot commit behind a cursor that has advanced past it.
 
-| エンドポイント | 動作 |
+| Endpoint | Behavior |
 | --- | --- |
-| `POST /v1/sync/changes` | 追加と削除をバッチ送信する。追加は端末が発行したイベント ID と暗号文、削除は対象イベント ID を送る |
-| `GET /v1/sync/changes?cursor=…&limit=…` | カーソルの次から変更を順に返す。レスポンスは `changes`、`nextCursor`、`hasMore` を含む。初回はカーソルを省略する |
+| `POST /v1/sync/changes` | Upload additions and deletions in a batch. Additions carry the device-generated event ID and ciphertext. Deletions carry the target event ID. |
+| `GET /v1/sync/changes?cursor=…&limit=…` | Return changes in order after the cursor, with `changes`, `nextCursor`, and `hasMore` in the response. Omit the cursor on the first request. |
 
-- 送信バッチは全件を一括で確定する。MVP の暫定上限は200件かつリクエスト本文1 MiB。複数件で上限を超える場合はクライアントが分割する。クライアントは未送信キューを持ち、成功応答を受けた分だけ除去する。
-- カーソルはサーバーが発行する不透明な文字列とし、アカウントに紐付ける。クライアントはページの適用とカーソルの保存をローカルでまとめて確定する。
-- 再送時は同じ操作 ID と暗号文を使う。サーバーはアカウントと操作 ID で重複排除し、同じ操作 ID の再送には元の結果を返し、異なる内容が来たら `409 Conflict` を返す。イベントの更新が必要になった場合の扱いは別途定義する。
-- 削除では暗号文を削除し、対象 ID の削除マーカーを配信する。MVP では削除マーカーを保持し、既に削除したイベントの再送でも復活させない。削除マーカーの圧縮を行う場合は、古いカーソルを失効させて全件再同期させる方式と、未送信イベントが復活しない仕組みを合わせて設計する。
+- Commit the entire upload batch atomically. The provisional MVP limits are 200 operations and a 1 MiB request body. Clients split batches that would exceed either limit and remove queued operations only after successful acknowledgment.
+- Cursors are opaque, server-issued strings bound to an account. Clients commit page application and cursor storage together locally.
+- Retries reuse the operation ID and ciphertext. The server deduplicates by account and operation ID, returns the original result for an identical retry, and returns `409 Conflict` for different content under the same ID. Event updates require a separate contract if introduced.
+- Deletion removes the ciphertext and distributes a deletion marker for the target ID. The MVP retains markers so retries cannot reintroduce deleted events. Any future compaction design must cover invalidating old cursors, requiring a full resync, and preventing queued uploads from restoring deleted events.
 
-## 履歴の保持
+## History retention
 
-SaaS の同期履歴は暫定で 3 年間保持し、運用後に見直す。セルフホストの既定は無期限とし、環境変数から変更できるようにする。環境変数は `HISTORY_RETENTION_DAYS=1095` で日数指定、`HISTORY_RETENTION_DAYS=0` で無期限。保持期限はサーバーでの初回受信日時から数える。期限切れの暗号文は同期ストアから削除し、取得済みの端末履歴は残す。利用者が明示的に削除したイベントは同期先の端末にも削除を反映する。同期上では期限切れと利用者による削除を区別する。
+The provisional SaaS retention period for synced history is three years and will be reviewed after launch. Self-hosted retention defaults to indefinite and can be configured through an environment variable. `HISTORY_RETENTION_DAYS=1095` sets a retention period in days, and `HISTORY_RETENTION_DAYS=0` sets indefinite retention. The period starts at the server's first receipt of the event. Expiration removes ciphertext from the sync store and preserves history already downloaded to devices. Explicit user deletion propagates to syncing devices. The sync protocol distinguishes expiration from user deletion.
 
-### アカウント削除
+### Account deletion
 
-公開前にアカウント削除を提供する。ユーザーの再認証後に全端末の同期資格情報を失効させ、サーバーの稼働中のデータを削除する。端末に残るコピーとバックアップの保持・消去の扱いは削除画面に表示する。運用者が実際のバックアップ保持日数を API の `BACKUP_RETENTION_DAYS` に設定すると、その日数を表示する。
+Provide account deletion before launch. Require reauthentication, then revoke sync credentials for all devices and delete active server data. The deletion screen explains copies remaining on devices and how backups are retained and erased. If the operator sets the API's `BACKUP_RETENTION_DAYS` to the actual backup retention period, display that duration.
 
-### バックアップの範囲
+### Backup scope
 
-新端末では、同期サーバーに残る履歴を再取得できる。端末だけに残る履歴や未同期のイベントは、その端末を失うと同期では復旧できない。Secret Key の控えは利用者が管理し、データベースの復元で再発行することはできない。
+A new device can retrieve history still held by the sync server. If a device is lost, sync cannot recover local-only history or unsynced events. Users manage their own backup copy of the Secret Key. Restoring the database cannot reissue it.
 
-アプリ内のバックアップ・復元機能は MVP の範囲外。SaaS では、DB 障害や誤操作に備えてマネージド PostgreSQL のバックアップを運用で使う方針とする。対象には暗号化済み履歴、暗号化済み履歴鍵、アカウント、同期状態が含まれる。セルフホストのバックアップは運用者が必要に応じて行う。SaaS 公開前にバックアップ保持期間、復元手順、および復元時に削除済みデータを再配信しないための方式を決め、復元を検証する。
+In-app backup and restore are outside the MVP scope. SaaS operations use managed PostgreSQL backups to handle database failure or accidental changes. Backups cover encrypted history, encrypted history keys, accounts, and sync state. Self-hosted operators arrange backups as needed. Before public SaaS launch, define backup retention, restore procedures, and how to prevent restored data from redistributing deleted records. Verify restoration before launch.
 
-## AI 要約
+## AI summaries
 
-端末で指定期間の履歴を復号・集計し、ユーザーが送信内容をプレビューして実行する。要約が元イベントを参照できるよう、端末側で入力と結果の参照を対応付ける。 初回入力は30分単位の集計とし、予算を超える場合は日単位または7日単位にまとめ直す。ウィンドウタイトルとファイルパスは既定で除外する。利用者が許可した場合、AI はプレビューで選択された集計を最大2回、端末でさらに細分化できる。各検索結果は8 KiB以内とし、同期サーバーは検索を実行せず、端末から渡された集計だけを処理する。
+The device decrypts and aggregates history for the selected period. The user previews the outgoing data before generating a summary. The client maps references between inputs and results so the summary can cite source events. The initial input uses 30-minute buckets and switches to daily or seven-day buckets if the input exceeds the budget. Window titles and file paths are excluded by default. If the user allows it, AI can request a finer breakdown of a selected aggregate up to twice. Each lookup result is limited to 8 KiB. Lookup runs on the device, and the sync server processes only the aggregates the device sends.
 
-| 経路 | 仕様 |
+| Route | Specification |
 | --- | --- |
-| SaaS 標準 AI | 同期 API と分けた推論エンドポイントを経由し、運営が指定したモデルを利用する。端末から確認済みの要約入力を受け取ったときだけ、プロキシとモデル提供元がその入力の平文を処理する |
-| BYOK | 顧客が指定した API へ端末から直接送信する。API キーは端末の資格情報ストアに保管する。SaaS とセルフホストの両方から選べる |
-| ローカルモデル | セルフホストなどで選べる追加構成。要約入力を端末内に留める場合は推論も同じ端末上で実行する |
+| SaaS built-in AI | Use the operator-selected model through an inference endpoint separate from sync. The proxy and model provider handle plaintext only when the device sends confirmed summary input. |
+| BYOK | The device sends requests directly to the API specified by the customer. The API key is stored in the device credential store. This option is available for both SaaS and self-hosting. |
+| Local model | Optional configuration for deployments including self-hosting. Run inference on the same device to keep summary input on that device. |
 
-### SaaS 標準 AI の平文処理と保持
+### Plaintext processing and retention for SaaS built-in AI
 
-1. 端末でユーザーが選んだ期間と項目だけを復号・集計する。送信プレビューで対象項目を外せるようにし、提供元と保持条件へのリンクを表示する。
-2. ユーザーが実行したときだけ TLS でプロキシに送信する。同期サーバーから要約対象を取得する経路や、バックグラウンドで履歴を送る経路は設けない。Secret Key と履歴鍵は送信しない。
-3. プロキシはリクエスト処理中だけ平文を扱い、提供元に転送して結果を端末に返す。RustyRecaller のサービスでは要約入力・出力を DB、キャッシュ、永続キュー、ログ、監視トレースに保存しない。利用者が保存を選んだ要約は端末側で暗号化し、端末の SQLite に保存する。保存済み要約は端末間同期の対象外とし、ログアウトでローカル履歴と一緒に削除する。
-4. モデル提供元では、適用される規約、API エンドポイント、契約や設定に応じて、入力・出力を一定期間保持する場合がある。利用する提供元の条件を明示する。標準 AI は OpenAI Chat Completions API を使い、`store: false` を指定する。プレビューでは、不正利用監視ログの既定保持期間は最大30日で、例外やプロジェクト設定が適用され得ることを表示する。本番プロジェクトに適用される条件は公開前に確認する。[OpenAI API のデータ管理](https://developers.openai.com/api/docs/guides/your-data)
+1. Decrypt and aggregate only the period and items selected by the user. The preview lets users exclude individual items and shows the provider and a link to its retention terms.
+2. Send input to the proxy over TLS only when the user runs the summary. The proxy has no route to retrieve summary input from the sync server, and there is no background upload of history for summaries. The Secret Key and history key stay on the device.
+3. The proxy handles plaintext only during request processing, forwards the input to the provider, and returns the result to the device. RustyRecaller does not store summary inputs or outputs in databases, caches, persistent queues, logs, or monitoring traces. Summaries the user chooses to save are encrypted on the device and stored in its SQLite database. Saved summaries remain local and are deleted with local history on sign-out.
+4. The model provider may retain inputs and outputs for a period that depends on its terms, API endpoint, contract, and settings. Disclose the applicable provider terms. The built-in provider uses the OpenAI Chat Completions API with `store: false`. The preview states that the default retention period for abuse monitoring logs is up to 30 days, subject to exceptions and project settings. Verify the terms for the production project before launch. [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
 
-## リポジトリ構成
+## Repository layout
 
-| パス | 責務 |
+| Path | Responsibility |
 | --- | --- |
-| `desktop-app/` | Tauri 2、Rust、React、TypeScript、Vite。履歴集計、設定、要約、エージェントの起動、鍵管理、ローカル保存と同期 |
-| `agent/` | Rust の GUI を持たない収集プロセス。IDE・Git や OS ごとの情報源を扱い、収集ポリシーを適用したイベントをデスクトップへ渡す |
-| `core/` | Rust の共通ライブラリ。イベント型、検証、収集ポリシーなど、デスクトップとエージェントが共有する処理 |
-| `sync-api/` | Hono と TypeScript。認可、暗号化済みイベントの同期、PostgreSQL マイグレーションを共有し、Cloudflare Workers と Node.js 用の起動処理を持つ |
-| `extensions/vscode/` | TypeScript の VS Code 拡張。IDE のイベントをローカルのエージェントに渡す |
-| `data/` | 必要に応じてホストに直接マウントする Compose のデータ置き場。Git 管理外 |
+| `desktop-app/` | Tauri 2, Rust, React, TypeScript, and Vite. History aggregation, settings, summaries, collector startup, key management, local storage, and sync. |
+| `agent/` | Headless Rust collector. Handles IDE, Git, and platform-specific sources and forwards events that comply with collection policy to the desktop app. |
+| `core/` | Shared Rust library for event types, validation, collection policy, and other logic shared by the desktop app and collector. |
+| `sync-api/` | Hono and TypeScript. Shares authorization, encrypted event sync, and PostgreSQL migrations across Cloudflare Workers and Node.js entry points. |
+| `extensions/vscode/` | TypeScript VS Code extension that forwards IDE events to the local collector. |
+| `data/` | Optional host-mounted data for Compose. Excluded from version control. |
 
-ルートの npm workspace は `sync-api/`、`desktop-app/`、`extensions/vscode/`、Cargo workspace は `desktop-app/src-tauri/`、`agent/`、`core/` を含む。デスクトップは対象 OS・アーキテクチャ向けのエージェントを Tauri sidecar として同梱し、Rust 側から起動する。MVP では親子間を標準入出力で接続し、デスクトップが永続化と同期を担当する。デスクトップなしで動くエージェントの端末登録・暗号化・同期は将来の範囲とする。
+The root npm workspace contains `sync-api/`, `desktop-app/`, and `extensions/vscode/`. The Cargo workspace contains `desktop-app/src-tauri/`, `agent/`, and `core/`. The desktop app bundles a Tauri sidecar for the target OS and architecture and starts it from Rust. In the MVP, the processes communicate over standard input and output. The desktop app handles persistence and sync. Device registration, encryption, and sync for an agent running without the desktop app are future scope.
 
-## 配布と開発環境
+## Distribution and development
 
-- SaaS は Cloudflare Workers 上で Hono を実行し、Hyperdrive 経由で外部のマネージド PostgreSQL に接続する。
-- OSS セルフホストでは Node.js 上で同じ Hono アプリを実行し、`DATABASE_URL` で PostgreSQL に直接接続する。
-- 配布用の `compose.yaml` は単体で起動できるようにし、API と PostgreSQL、提供する AI サービスを定義する。自作サービスにはバージョン付きの GHCR イメージ、DB には公式イメージを使う。重いローカル推論は任意のプロファイルで起動できるようにする。同期は AI なしでも利用できる。
-- `compose.dev.yaml` は共通のサービス定義を参照して単体で起動でき、自作サービスをローカルソースからビルドする。PostgreSQL の保存先は標準で名前付きボリュームとし、開発用と配布用の Compose プロジェクト名を分ける。
+- SaaS runs Hono on Cloudflare Workers and connects to external managed PostgreSQL through Hyperdrive.
+- Open-source self-hosting runs the same Hono application on Node.js and connects directly to PostgreSQL using `DATABASE_URL`.
+- The distribution `compose.yaml` runs on its own and defines the API, PostgreSQL, and available AI services. Project services use versioned GHCR images, and PostgreSQL uses the official image. Resource-intensive local inference is available through an optional profile. Sync works without AI.
+- The development `compose.dev.yaml` references the shared service definitions, runs independently, and builds project services from local source. PostgreSQL uses a named volume by default, with separate Compose project names for development and distribution.
 
-## MVP の受け入れ条件
+## MVP acceptance criteria
 
-- Windows でアプリ切替、許可されたタイトル変更、VS Code のファイル切替、Git の変更概要が収集され、履歴の集計や要約プレビューに反映される。収集対象外のファイル本文やパッチ本文がイベントに含まれない。
-- 2 台の Windows 端末でイベントを同期し、後から登録した端末でも履歴を復号して検索できる。オフライン中の記録が再接続後に同期され、同じバッチを再送しても重複表示されない。
-- 同期 API が保存するイベント本文は暗号化され、未認可の端末から対象履歴を取得できない。
-- 指定期間の要約入力を確認してから実行でき、結果に参照イベントの件数を表示する。
-- 同じ同期の結合テストが Workers とセルフホストで通る。セルフホストの登録・同期に RustyRecaller の SaaS を必要としない。
-- ログアウト完了後にローカルの履歴、派生データ、未送信キュー、鍵、同期資格情報が残っていない。再ログイン後はサーバーに残る同期済み履歴を再取得できる。
+- Windows collection captures app switches, allowed title changes, VS Code file switches, and Git change summaries, and reflects them in history aggregation and summary previews. Event data excludes file and patch contents.
+- Two Windows devices can sync events, and a newly enrolled device can decrypt and search history. Offline records sync on reconnection. Resending the same batch produces no duplicate display.
+- Event bodies stored by the sync API are encrypted, and unauthorized devices cannot retrieve the target history.
+- Users can review summary input for a selected period before sending it. Summary results display counts of referenced events.
+- The same sync integration test passes on Workers and self-hosted deployments. Self-hosted enrollment and sync operate independently of RustyRecaller SaaS.
+- After sign-out completes, the device has no remaining local history, derived data, upload queue, keys, or sync credentials. Signing in again can retrieve synced history that the server still holds.
 
-最初の結合検証では、端末 A で鍵を生成してイベント1件を暗号化・同期し、端末 B でログインして復号まで確認する。
+The first integration check generates a key, encrypts and syncs one event on device A, then verifies that device B can sign in and decrypt it.
 
-## MVP の追加方針
+## Additional MVP decisions
 
-| 項目 | 方針 |
+| Topic | Decision |
 | --- | --- |
-| 認証とパスワード変更 | Windows クライアント、Workers、Node.js で OPAQUE を使用する。パスワード変更には現行パスワードと Secret Key を要求し、同じ履歴鍵を新しいパスワード由来の鍵で包み直す。認証情報と包み直した鍵はまとめて更新する |
-| 端末失効 | 設定画面から端末単位で同期資格情報を失効できるようにする。失効後は同期 API を拒否する。端末に取得済みの履歴は遠隔消去の対象外。履歴鍵のローテーションは独立した設計事項とする |
-| 同期の競合と削除 | 同一操作の再送は元の結果を返し、同じ操作 ID に別の内容が来た場合は `409 Conflict` とする。削除済み ID は MVP では削除マーカーを保持して再追加を拒否し、圧縮と古いカーソルの失効は後から設計する |
-| 収集と AFK の既定値 | AFK は暫定5分。前面アプリ名と利用区間を基本とし、タイトルは端末の設定に従う。IDE と Git の対象は VS Code ワークスペースごとの許可に従う。IDE から agent への接続は Windows 先行で現在のユーザーにアクセスを絞った名前付きパイプを使う。VS Code 拡張は送信元 UUID、許可済みローカルワークスペースのフォルダー一覧、任意のファイル相対パスを改行区切りの JSON で送る |
-| AI 提供元とセルフホスト | SaaS は最初の提供元を1社に絞り、採用 API と契約で適用される保持条件を確認する。セルフホストの要約は BYOK から始め、Compose 用のローカル推論は任意プロファイルとして追加する |
+| Authentication and password changes | Use OPAQUE on the Windows client, Workers, and Node.js. A password change requires the current password and Secret Key, and rewraps the same history key with a key derived from the new password. Update credentials and the rewrapped key together. |
+| Device revocation | Settings allow users to revoke sync credentials per device. The sync API rejects revoked credentials. History already downloaded to a device is outside remote erasure scope. History-key rotation is a separate design item. |
+| Sync conflicts and deletion | Identical retries return the original result. Reusing an operation ID with different content returns `409 Conflict`. The MVP retains deletion markers and rejects re-additions for deleted IDs. Compaction and old cursor invalidation are future design work. |
+| Collection and AFK defaults | The provisional AFK threshold is five minutes. Collect foreground app names and usage intervals by default, with title collection controlled by device settings. IDE and Git tracking follows VS Code workspace permissions. On Windows, the IDE connects to the collector through a named pipe restricted to the current user. The VS Code extension sends newline-delimited JSON with its source UUID, allowed local workspace folders, and an optional relative file path. |
+| AI providers and self-hosting | Begin with one SaaS provider and verify the retention policy that applies to the selected API and contract. Start self-hosted summaries with BYOK and add local inference as an optional Compose profile. |

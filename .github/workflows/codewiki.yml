@@ -1,0 +1,41 @@
+name: CodeWiki
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      custom_instruction:
+        type: string
+        default: ""
+        description: "Custom instruction for CodeWiki"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: codewiki-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update-docs:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.event.deleted != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: acrylic-style/codewiki@9d303965b112b4f0b682e0d66b804c394a75f02b
+        with:
+          api_key: ${{ secrets.OPENAI_API_KEY }}
+          backend: agents
+          model: gpt-6-luna
+          github_token: ${{ github.token }}
+          publish_target: wiki
+          instructions: |
+            ${{ inputs.custom_instruction }}
+            Keep the documentation accurate and concise.
+            Document behavior, configuration, and usage supported by the current source.
+          # instructions_file: .github/codewiki-instructions.md
