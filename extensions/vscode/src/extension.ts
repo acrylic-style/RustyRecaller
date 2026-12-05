@@ -15,6 +15,8 @@ type FileTracking = {
   detachedHead?: boolean
 }
 
+type RepositoryContext = Pick<FileTracking, 'repository' | 'branch' | 'detachedHead'>
+
 function git(cwd: string, args: string[]) {
   return new Promise<{ text: string; exitCode: number | string | undefined }>(resolve => {
     execFile('git', args, { cwd, windowsHide: true, timeout: 1000, maxBuffer: 16 * 1024 }, (error, stdout) => {
@@ -23,7 +25,7 @@ function git(cwd: string, args: string[]) {
   })
 }
 
-async function gitContext(file: string): Promise<Partial<FileTracking>> {
+async function gitContext(file: string): Promise<RepositoryContext> {
   const cwd = dirname(file)
   const [root, head] = await Promise.all([
     git(cwd, ['rev-parse', '--show-toplevel']),
@@ -43,10 +45,13 @@ export function activate(context: vscode.ExtensionContext) {
   const pipeName = '\\\\.\\pipe\\RustyRecaller-IDE-v1-' + Buffer.from(username).toString('hex')
   const sourceId = randomUUID()
   let sending = false
+  let supportsRepositoryIntervals = false
   let pending = false
   let pendingFile: FileTracking | undefined
   let recordGeneration = 0
   let stopped = false
+  let observing = false
+  let activeRepository: RepositoryContext | undefined
   const trackingStatus = vscode.window.createStatusBarItem('rustyrecaller.tracking', vscode.StatusBarAlignment.Right, 10)
   trackingStatus.name = 'RustyRecaller Tracking'
 
@@ -86,14 +91,27 @@ export function activate(context: vscode.ExtensionContext) {
     const enabled = trackingEnabled()
     const folders = enabled && !vscode.env.remoteName ? (vscode.workspace.workspaceFolders ?? [])
       .filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath) : []
-    const message = JSON.stringify({ sourceId, folders, ...(enabled ? file : undefined) }) + '\n'
+    const focused = enabled && !vscode.env.remoteName && vscode.window.state.focused
+    const message = JSON.stringify({
+      sourceId, folders,
+      ...(supportsRepositoryIntervals ? { focused, activeRepository: focused ? activeRepository : undefined } : {}),
+      ...(enabled ? file : undefined),
+    }) + '\n'
     if (Buffer.byteLength(message) > 65536) return
 
     sending = true
     const pipe = createConnection(pipeName)
     pipe.setTimeout(2_500)
     pipe.once('connect', () => pipe.write(message))
-    pipe.once('data', () => pipe.destroy())
+    pipe.once('data', data => {
+      const supported = data.toString() === 'repository-interval\n'
+      if (supported !== supportsRepositoryIntervals) {
+        if (!supported) pendingFile ??= file
+        supportsRepositoryIntervals = supported
+        pending = true
+      }
+      pipe.destroy()
+    })
     pipe.once('timeout', () => pipe.destroy())
     pipe.once('error', () => pipe.destroy())
     pipe.once('close', () => {
@@ -107,8 +125,24 @@ export function activate(context: vscode.ExtensionContext) {
     })
   }
 
-  async function record(editor: vscode.TextEditor | undefined) {
+  async function record(editor: vscode.TextEditor | undefined, fileEvent = true) {
+    if (!fileEvent && observing) return
+    if (fileEvent) activeRepository = undefined
+    observing = true
     const generation = ++recordGeneration
+    try {
+      const file = await describeEditor(editor)
+      if (generation !== recordGeneration) return
+      activeRepository = file?.repository
+        ? { repository: file.repository, branch: file.branch, detachedHead: file.detachedHead }
+        : undefined
+      publish(fileEvent ? file : undefined)
+    } finally {
+      if (generation === recordGeneration) observing = false
+    }
+  }
+
+  async function describeEditor(editor: vscode.TextEditor | undefined): Promise<FileTracking | undefined> {
     if (!editor || !trackingEnabled()) return
     const uri = editor.document.uri
     const folder = vscode.workspace.getWorkspaceFolder(uri)
@@ -122,22 +156,28 @@ export function activate(context: vscode.ExtensionContext) {
     const folderName = folder.name?.trim() || (remote ? posix.basename(folder.uri.path) : basename(folder.uri.fsPath))
     const workTarget = remote ? uri.authority.slice('ssh-remote+'.length) : 'Local'
     const metadata = remote ? {} : await gitContext(uri.fsPath)
-    if (generation !== recordGeneration || !trackingEnabled()) return
-    publish({ relativePath, workspace: folderName || undefined, workTarget, ...metadata })
+    return { relativePath, workspace: folderName || undefined, workTarget, ...metadata }
   }
 
-  const timer = setInterval(() => publish(), 5000)
+  const timer = setInterval(() => {
+    if (trackingEnabled() && !vscode.env.remoteName && vscode.window.state.focused) {
+      void record(vscode.window.activeTextEditor, false)
+    } else publish()
+  }, 5000)
   context.subscriptions.push(
     trackingStatus,
     { dispose: () => { stopped = true; clearInterval(timer) } },
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
-      recordGeneration++
       pendingFile = undefined
       updateTrackingStatus()
-      publish()
+      void record(vscode.window.activeTextEditor)
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(updateTrackingStatus),
-    vscode.window.onDidChangeActiveTextEditor(record),
+    vscode.window.onDidChangeActiveTextEditor(editor => { void record(editor) }),
+    vscode.window.onDidChangeWindowState(state => {
+      if (state.focused && !vscode.env.remoteName) void record(vscode.window.activeTextEditor, false)
+      else publish()
+    }),
     vscode.commands.registerCommand('rustyrecaller.enable', async () => {
       if (!canTrackWorkspace()) return
       await context.workspaceState.update(consent, true)
@@ -147,6 +187,8 @@ export function activate(context: vscode.ExtensionContext) {
     }),
     vscode.commands.registerCommand('rustyrecaller.disable', async () => {
       recordGeneration++
+      observing = false
+      activeRepository = undefined
       await context.workspaceState.update(consent, false)
       updateTrackingStatus()
       pendingFile = undefined

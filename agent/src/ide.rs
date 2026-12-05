@@ -27,6 +27,9 @@ pub struct WorkspaceUpdate {
     pub source_id: Option<uuid::Uuid>,
     #[serde(default)]
     pub folders: Vec<PathBuf>,
+    #[serde(default)]
+    pub focused: bool,
+    pub active_repository: Option<crate::active_repository::RepositoryContext>,
     relative_path: Option<String>,
     workspace: Option<String>,
     work_target: Option<String>,
@@ -129,7 +132,16 @@ impl IdePipe {
             return None;
         };
         let mut written = 0;
-        unsafe { WriteFile(self.handle, b"\n".as_ptr(), 1, &mut written, null_mut()) };
+        let reply = b"repository-interval\n";
+        unsafe {
+            WriteFile(
+                self.handle,
+                reply.as_ptr(),
+                reply.len() as u32,
+                &mut written,
+                null_mut(),
+            )
+        };
         self.disconnect();
         event
     }

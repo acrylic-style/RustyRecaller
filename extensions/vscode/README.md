@@ -20,3 +20,8 @@ Install the extension on the Windows machine running RustyRecaller Desktop. Open
 The extension sends workspace information and relative file paths to the local RustyRecaller collector over a Windows named pipe. Source file contents are excluded. RustyRecaller Desktop handles history storage and sync.
 
 With Git collection enabled in Desktop, new local file-switch events include the repository name and the branch at the time of the switch. Install matching versions of Desktop and this extension to use these event attributes. In Desktop, open **History filters → Event filters** to combine Repository and Branch with other filters. Older events without branch metadata are available under **Not set**.
+
+With Git collection enabled, **Active Git Repository** shows time spent in the foreground
+VS Code window as a lane labeled with the repository and branch of the active editor.
+Branch changes are checked about every five seconds. The lane is available for local
+Git workspaces in VS Code on Windows with updated versions of Desktop and the extension.

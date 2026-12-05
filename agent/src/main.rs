@@ -1,4 +1,6 @@
 #[cfg(any(windows, test))]
+mod active_repository;
+#[cfg(any(windows, test))]
 mod git;
 #[cfg(windows)]
 mod ide;
@@ -116,6 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut collector = Collector::default();
     let mut config = None;
     let mut presence = None;
+    let mut active_repository = active_repository::ActiveRepository::default();
     let mut repositories = HashMap::<PathBuf, git::Repository>::new();
     let mut workspaces = HashMap::<uuid::Uuid, (Instant, HashSet<PathBuf>)>::new();
     let mut git_enabled = false;
@@ -131,6 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 collect_git,
             }) => {
                 git_enabled = collect_git;
+                write_repository_interval(&mut stdout, active_repository.close(Utc::now()))?;
                 close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 repositories.clear();
                 workspaces.clear();
@@ -145,6 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(Command::Stop) => {
                 config = None;
+                write_repository_interval(&mut stdout, active_repository.close(Utc::now()))?;
                 close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 repositories.clear();
                 workspaces.clear();
@@ -160,6 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     writeln!(stdout)?;
                 }
                 record_presence(&mut stdout, &mut presence, None, Utc::now())?;
+                write_repository_interval(&mut stdout, active_repository.close(Utc::now()))?;
                 close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 return Ok(());
             }
@@ -171,14 +177,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_ref()
             .filter(|_| active)
             .and_then(|(_, titles, mode)| windows::foreground(titles, mode));
+        let foreground = window
+            .as_ref()
+            .filter(|window| {
+                ["Code.exe", "Code - Insiders.exe", "Code - Exploration.exe"]
+                    .iter()
+                    .any(|app| window.app.eq_ignore_ascii_case(app))
+            })
+            .map(|window| window.handle);
+        write_repository_interval(&mut stdout, active_repository.tick(foreground, now))?;
         if let Some(event) = collector.observe(window, now) {
             serde_json::to_writer(&mut stdout, &event)?;
             writeln!(stdout)?;
             stdout.flush()?;
         }
-        if let Some(update) = ide.as_mut().and_then(ide::IdePipe::poll) {
+        if let Some(mut update) = ide.as_mut().and_then(ide::IdePipe::poll) {
             if git_enabled {
                 if let Some(source) = update.source_id {
+                    let focused_window = foreground.filter(|_| update.focused);
+                    write_repository_interval(
+                        &mut stdout,
+                        active_repository.update(
+                            source,
+                            focused_window,
+                            update.active_repository.take(),
+                            now,
+                        ),
+                    )?;
                     if update.folders.is_empty() {
                         workspaces.remove(&source);
                     } else {
@@ -232,6 +257,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             stdout.flush()?;
         }
     }
+}
+
+#[cfg(windows)]
+fn write_repository_interval(
+    mut output: impl std::io::Write,
+    event: Option<serde_json::Value>,
+) -> std::io::Result<()> {
+    if let Some(event) = event {
+        serde_json::to_writer(&mut output, &event)?;
+        writeln!(output)?;
+        output.flush()?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]

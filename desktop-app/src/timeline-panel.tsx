@@ -40,6 +40,12 @@ function describe(event: TimelineEvent) {
     case 'shell.command':
       return { lane: 'Linux shell', label: field('command') || 'Command',
         detail: `${payload?.durationMs ?? '?'} ms · exit ${payload?.exitCode ?? '?'}`, colorKey: field('command') }
+    case 'ide.repository_interval': {
+      const repository = field('repository')
+      const branch = payload?.detachedHead === true ? 'Detached HEAD' : field('branch')
+      return { lane: 'Active Git Repository', label: [repository, branch].filter(Boolean).join(' · '),
+        detail: '', colorKey: repository }
+    }
     case 'git.branch_interval': {
       const repository = field('repository') || 'Unknown repository'
       const branch = payload?.detachedHead === true ? 'Detached HEAD' : field('branch') || 'Unknown branch'
@@ -102,11 +108,13 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
     const lastBranch = new Map<string, typeof records[number]>()
     const merged = records.filter(record => {
       const { event, start, stop } = record
-      if (event.type !== 'git.branch_interval' || !event.payload || stop <= start) return true
-      const payload = event.payload as { repository?: string; branch?: string }
-      const key = JSON.stringify([event.deviceId, payload.repository])
+      if ((event.type !== 'git.branch_interval' && event.type !== 'ide.repository_interval') || !event.payload || stop <= start) return true
+      const payload = event.payload as { repository?: string; branch?: string; detachedHead?: boolean }
+      const key = JSON.stringify([event.deviceId, event.type, payload.repository])
       const previous = lastBranch.get(key)
-      if (previous?.stop === start && (previous.event.payload as typeof payload).branch === payload.branch) {
+      const previousPayload = previous?.event.payload as typeof payload | undefined
+      if (previous?.stop === start && previousPayload?.branch === payload.branch
+        && previousPayload?.detachedHead === payload.detachedHead) {
         previous.stop = stop
         return false
       }
