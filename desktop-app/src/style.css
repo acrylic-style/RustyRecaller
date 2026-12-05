@@ -102,3 +102,6 @@ a { color: var(--accent); }
 [data-zoom-edge]:hover { background: #93baf099; }
 [data-zoom-edge="start"] { left: 0; }
 [data-zoom-edge="end"] { right: 0; }
+.timeline-group { z-index: 1; min-width: 12px; background: var(--accent); font-size: 10px; }
+.timeline-group:hover, .timeline-group:focus-visible { z-index: 2; }
+.timeline-group-details { max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }

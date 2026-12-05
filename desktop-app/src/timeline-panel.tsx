@@ -58,6 +58,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
   const drag = useRef<{ id: number; x: number; left: number; width: number; start: number; span: number; mode: 'select' | 'start' | 'end' | 'pan'; moved: boolean } | null>(null)
   const [panning, setPanning] = useState(false)
   const [detail, setDetail] = useState('')
+  const [groupDetails, setGroupDetails] = useState<string[]>([])
   const [hover, setHover] = useState<{ id: string; x: number; y: number; above: boolean } | null>(null)
 
   useEffect(() => {
@@ -100,7 +101,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
     }[] }>()
     for (const { event, start: onset, stop } of records) {
       if (onset >= end) break
-      if (stop < start || (stop === start && onset < start)) continue
+      if (onset < start && stop <= start) continue
       const { lane, label, detail, colorKey } = describe(event)
       const key = JSON.stringify([lane, event.deviceId])
       const name = devices.size > 1 ? `${lane} · ${event.deviceId?.slice(0, 8) || 'Unknown device'}` : lane
@@ -121,6 +122,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
 
   function showPage(nextPage: number) {
     setDetail('')
+    setGroupDetails([])
     setHover(null)
     setZoom(null)
     setOffset(nextPage)
@@ -162,6 +164,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
       gesture.moved = true
       event.currentTarget.setPointerCapture(event.pointerId)
       setPanning(true)
+      setGroupDetails([])
       setHover(null)
     }
     if (gesture.mode === 'pan') {
@@ -213,11 +216,25 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
           {Array.from({ length: 5 }, (_, i) => <span key={i}>{(span < 240_000 ? axisSeconds : axisTime).format(start + span * i / 4)}</span>)}
         </div></div>
         {lanes.map(([key, { name, marks }]) => {
-          const step = Math.max(1, Math.ceil(marks.length / MARK_LIMIT))
+          const groups = new Map<number, typeof marks>()
+          marks.forEach((mark, index) => {
+            const bucket = marks.length <= MARK_LIMIT ? index : Math.floor(mark.left * MARK_LIMIT / 100)
+            const group = groups.get(bucket)
+            if (group) group.push(mark)
+            else groups.set(bucket, [mark])
+          })
           return <div className="timeline-row" key={key}>
-            <div className="timeline-lane-name">{name}{step > 1 && <small>{Math.ceil(marks.length / step)} / {marks.length} shown · narrow time window</small>}</div>
+            <div className="timeline-lane-name">{name}{groups.size < marks.length && <small>{marks.length} events · nearby events grouped</small>}</div>
             <div className="timeline-track">
-              {marks.filter((_, index) => index % step === 0).map(mark => <button
+              {[...groups.values()].map(group => {
+                const mark = group[0]
+                if (group.length > 1) return <button
+                  key={mark.id} className="timeline-mark timeline-group" aria-label={group.length + ' events · show details'}
+                  style={{ left: mark.left + '%' }}
+                  onClick={() => { setDetail(''); setGroupDetails(group.map(event => event.text)) }}>
+                  {group.length}
+                </button>
+                return <button
                 key={mark.id} className="timeline-mark" aria-label={mark.text}
                 style={{ left: mark.left + '%', width: `max(3px, ${mark.width}%)`, background: mark.background }}
                 onPointerEnter={event => {
@@ -228,9 +245,10 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
                 }}
                 onPointerLeave={() => setHover(null)}
                 onKeyDown={event => { if (event.key === 'Escape') setHover(null) }}
-                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setDetail(mark.text) }} onClick={() => setDetail(mark.text)}>
+                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setDetail(mark.text) }} onClick={() => { setGroupDetails([]); setDetail(mark.text) }}>
                 {mark.width >= 8 ? mark.label : ''}
-              </button>)}
+              </button>
+              })}
             </div>
           </div>
         })}
@@ -254,6 +272,9 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
           <div className="timeline-tooltip-time">{hoveredMark.when}</div>
         </div>, document.body,
       )}
+      {!!groupDetails.length && <ul className="timeline-group-details" aria-label="Grouped timeline events">
+        {groupDetails.map((text, index) => <li key={index}>{text}</li>)}
+      </ul>}
       {detail && <p className="timeline-detail" role="status">{detail}</p>}
     </>}
   </section>
