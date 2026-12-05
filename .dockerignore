@@ -1,0 +1,15 @@
+*
+!package.json
+!package-lock.json
+!sync-api/
+!sync-api/package.json
+!sync-api/Dockerfile
+!sync-api/src/
+!sync-api/src/**
+!sync-api/migrations/
+!sync-api/migrations/**
+!desktop-app/
+!desktop-app/package.json
+!extensions/
+!extensions/vscode/
+!extensions/vscode/package.json

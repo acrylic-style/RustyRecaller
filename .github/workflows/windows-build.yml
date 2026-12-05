@@ -1,0 +1,40 @@
+name: Windows MVP build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Prepare Rust
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+      - run: npm ci
+      - run: npm run build -w extensions/vscode
+      - run: cargo test --locked -p rusty-recaller-core -p rusty-recaller-agent
+      - name: Build NSIS installer
+        run: npm run tauri -w desktop-app -- build --target x86_64-pc-windows-msvc --bundles nsis
+      - name: Check the bundled agent
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter '*-setup.exe'
+          if (@($installer).Count -ne 1) { throw 'Expected one NSIS installer' }
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          $contents = & $sevenZip l -slt $installer.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the installer' }
+          if (-not ($contents -match 'Path = .*rusty-recaller-agent\.exe$')) {
+            throw 'The installer does not contain rusty-recaller-agent.exe'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustyrecaller-windows-x64
+          if-no-files-found: error
+          path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe

@@ -1,0 +1,104 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { authClient } from './auth.ts'
+import { decodeBytes } from './crypto.ts'
+import { apiRequest } from './network.ts'
+import type { StoredSession } from './storage.ts'
+
+type Device = { id: string; createdAt: string; current: boolean }
+
+export function AccountPanel({ session, onDeleted, onBusy }: {
+  session: StoredSession
+  onDeleted: () => Promise<void>
+  onBusy: (busy: boolean) => void
+}) {
+  const [devices, setDevices] = useState<Device[]>()
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('')
+  const [error, setError] = useState('')
+  const [action, setAction] = useState<'password' | 'delete'>('password')
+  const client = authClient(session.server, apiRequest)
+
+  async function run(operation: () => Promise<void>) {
+    setBusy(true)
+    onBusy(true)
+    setStatus('')
+    setError('')
+    try {
+      await operation()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+      onBusy(false)
+    }
+  }
+
+  async function refreshDevices() {
+    setDevices((await client.listDevices(session.token)).devices)
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const current = String(data.get('currentPassword') ?? '')
+    const next = String(data.get('nextPassword') ?? '')
+    await run(async () => {
+      if (action === 'delete') {
+        if (data.get('confirmHandle') !== session.handle) throw new Error('Enter your handle to confirm deletion.')
+        await client.deleteAccount(session.token, current, session.secretKey)
+        form.reset()
+        await onDeleted()
+        return
+      }
+      if (!next || next === current || next !== data.get('confirmPassword')) {
+        throw new Error('Choose a different password and enter it twice.')
+      }
+      const historyKey = decodeBytes(session.historyKey)
+      try {
+        await client.changePassword(session.handle, session.token, current, next, session.secretKey, historyKey)
+        form.reset()
+        setStatus('Password changed.')
+      } finally {
+        historyKey.fill(0)
+      }
+    })
+  }
+
+  return <details className="summary">
+    <summary>Account and devices</summary>
+    <div className="filters">
+      <button disabled={busy} onClick={() => void run(refreshDevices)}>Load signed-in devices</button>
+    </div>
+    {devices && <ul>{devices.map(device => <li key={device.id}>
+      <span>{device.current ? 'This device' : device.id} · {new Date(device.createdAt).toLocaleString()}</span>
+      {!device.current && <button className="quiet" disabled={busy} onClick={() => void run(async () => {
+        await client.revokeDevice(session.token, device.id)
+        await refreshDevices()
+        setStatus('Device access revoked.')
+      })}>Revoke access</button>}
+    </li>)}</ul>}
+    <label>Account action<select value={action} disabled={busy} onChange={event => {
+      setAction(event.target.value === 'delete' ? 'delete' : 'password')
+      setError('')
+      setStatus('')
+    }}>
+      <option value="password">Change password</option>
+      <option value="delete">Delete account</option>
+    </select></label>
+    <form key={action} onSubmit={event => void submit(event)}>
+      <label>Current password<input name="currentPassword" type="password" required autoComplete="current-password" /></label>
+      {action === 'password' ? <>
+        <label>New password<input name="nextPassword" type="password" required autoComplete="new-password" /></label>
+        <label>Confirm new password<input name="confirmPassword" type="password" required autoComplete="new-password" /></label>
+      </> : <>
+        <p>Deletion removes active server data and disables sync on all devices. Copies on other devices remain until removed there. Encrypted backups may retain copies until their configured expiry.</p>
+        <label>Type your handle to confirm<input name="confirmHandle" autoComplete="off" required /></label>
+      </>}
+      <button disabled={busy}>{action === 'password' ? 'Change password' : 'Permanently delete account'}</button>
+    </form>
+    {status && <p role="status">{status}</p>}
+    {error && <p role="alert">{error}</p>}
+  </details>
+}

@@ -5,3 +5,8 @@ dist/
 .env
 .env.*
 !.env.example
+
+/desktop-app/src-tauri/binaries/
+/sync-api/.worker-generated/
+/sync-api/.wrangler/
+/sync-api/.dev.vars*

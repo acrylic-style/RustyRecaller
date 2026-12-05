@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "dev.rustyrecaller.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev -- --port 1420 --strictPort",
+    "beforeDevCommand": "node scripts/prepare-sidecar.mjs && npm run dev -- --port 1420 --strictPort",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "node scripts/prepare-sidecar.mjs && npm run build",
     "frontendDist": "../dist"
   },
   "app": {

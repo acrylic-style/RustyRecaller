@@ -1,0 +1,41 @@
+{
+  "name": "rustyrecaller",
+  "displayName": "RustyRecaller",
+  "version": "0.1.0",
+  "publisher": "rustyrecaller",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "rustyrecaller.enable",
+        "title": "RustyRecaller: Enable File Tracking for This Workspace"
+      },
+      {
+        "command": "rustyrecaller.disable",
+        "title": "RustyRecaller: Disable File Tracking for This Workspace"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/vscode": "1.95",
+    "typescript": "^7.0.2"
+  }
+}

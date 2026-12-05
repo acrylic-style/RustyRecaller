@@ -1,5 +1,12 @@
 {
   "name": "rusty-recaller",
   "private": true,
-  "workspaces": ["sync-api", "desktop-app"]
+  "workspaces": [
+    "sync-api",
+    "desktop-app",
+    "extensions/vscode"
+  ],
+  "scripts": {
+    "env:init": "node sync-api/scripts/init-env.mjs"
+  }
 }

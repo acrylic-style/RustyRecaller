@@ -1,0 +1,19 @@
+name: rustyrecaller-dev
+services:
+  db:
+    extends:
+      file: compose.yaml
+      service: db
+  api:
+    extends:
+      file: compose.yaml
+      service: api
+    image: rustyrecaller-sync-api:dev
+    build:
+      context: .
+      dockerfile: sync-api/Dockerfile
+    pull_policy: build
+    ports: !override
+      - "127.0.0.1:${DEV_API_PORT:-3001}:3000"
+volumes:
+  postgres:
