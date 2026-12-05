@@ -3,6 +3,7 @@
 mod collector;
 mod lifecycle;
 mod network;
+mod mcp;
 mod storage;
 
 use tauri::Manager;
@@ -12,6 +13,7 @@ fn main() {
         .setup(|app| {
             app.manage(storage::Storage::new(app.handle())?);
             app.manage(network::client()?);
+            app.manage(mcp::Server::default());
             app.manage(collector::Collector::default());
             lifecycle::install_tray(app.handle())?;
             Ok(())
@@ -23,6 +25,9 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            mcp::enable_mcp,
+            mcp::disable_mcp,
+            mcp::update_mcp_history,
             storage::restore_session,
             lifecycle::quit_app,
             lifecycle::autostart_enabled,

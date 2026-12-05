@@ -23,3 +23,21 @@ To launch the development extension in VS Code, run `code --extensionDevelopment
 ## Build a Windows installer with GitHub Actions
 
 Run the **Windows MVP build** workflow manually from the repository's Actions tab. It builds a Windows x64 NSIS installer, verifies that the collector is bundled, and uploads the `rustyrecaller-windows-x64` artifact. Use the steps above to verify behavior on two devices.
+
+## External AI clients (MCP)
+
+Open **External AI (MCP)** in Desktop, select **Enable MCP**, review the data sharing notice,
+then approve it. File paths and window titles are excluded unless you select the checkbox
+on the consent screen. Tool results may be forwarded to the AI provider chosen in your client.
+
+Configure an MCP client on the same machine with the displayed Streamable HTTP URL and
+`Authorization: Bearer <token>` header. Keep the token private. Desktop generates a fresh
+local URL and token for each activation. The server starts disabled after restarting Desktop
+and closes when you disable MCP, sign out, or quit.
+
+The server offers these read-only tools:
+
+- `summarize_activity` counts matching events by type.
+- `search_history` returns recent events, with an optional text query and a limit of up to 100.
+
+Both tools take `fromMs` (inclusive) and `toMs` (exclusive) as UTC Unix timestamps in milliseconds.

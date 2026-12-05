@@ -1,3 +1,4 @@
+import { McpPanel } from './mcp-panel.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
@@ -258,6 +259,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       setConfirmLogout(false)
       setRemoving(true)
       abort.abort()
+      await invoke('disable_mcp')
       await invoke('stop_collection')
       await collector.wait().catch(() => {})
       await invoke('drain_collection')
@@ -277,6 +279,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       setCollecting(false)
       await collector.flush()
       abort.abort()
+      await invoke('disable_mcp')
       await collector.wait()
       await sync.sync(abort.signal).catch(() => {})
       await waitForRequests()
@@ -413,6 +416,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         <summary>App usage</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>
       </details>}
+      <McpPanel events={events} signal={abort.signal} />
       <SummaryPanel events={events} session={session} signal={abort.signal} />
       <AccountPanel session={session} onDeleted={logout} onBusy={setAccountBusy} />
     </>}
