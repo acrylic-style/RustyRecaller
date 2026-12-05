@@ -25,11 +25,8 @@ button.quiet { color: #d7e5fb; background: transparent; border-color: #53647e; }
 .check { display: flex; align-items: center; }
 .filters { display: flex; align-items: end; gap: 12px; margin: 24px 0; flex-wrap: wrap; }
 .filters label:first-child { flex: 1 1 220px; }
-.timeline { list-style: none; padding: 0; }
-.timeline li { display: grid; grid-template-columns: minmax(120px, 1fr) 1fr 2fr; gap: 12px; padding: 12px 0; border-top: 1px solid #344154; overflow-wrap: anywhere; }
 [role="alert"] { color: #ffb5ad; }
 .summary { margin-top: 24px; }
 .summary > summary { cursor: pointer; font-weight: 650; }
 .summary select { font: inherit; padding: 8px; }
 .preview { max-height: 280px; overflow: auto; overflow-wrap: anywhere; padding-left: 20px; }
-.timeline .selected { background: #253c57; }

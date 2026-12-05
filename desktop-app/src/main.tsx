@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -19,21 +19,33 @@ function readable(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function timeline(key: CryptoKey) {
+type CachedEvent = { ciphertext: string; event?: TimelineEvent }
+
+async function readHistory(key: CryptoKey, cache: Map<string, CachedEvent>) {
+  const next = new Map<string, CachedEvent>()
   const events: TimelineEvent[] = []
   for (const row of await storage.events()) {
+    const cached = cache.get(row.eventId)
+    if (cached?.ciphertext === row.ciphertext) {
+      next.set(row.eventId, cached)
+      if (cached.event) events.push(cached.event)
+      continue
+    }
+    const entry: CachedEvent = { ciphertext: row.ciphertext }
+    next.set(row.eventId, entry)
     const raw = await decryptEvent(key, row.eventId, row.ciphertext)
     if (typeof raw !== 'object' || raw === null) continue
     const event = raw as Record<string, unknown>
     if (event.schemaVersion === 1 && event.eventId === row.eventId && typeof event.type === 'string'
       && typeof event.occurredAt === 'string' && Number.isFinite(Date.parse(event.occurredAt))) {
-      events.push({
+      entry.event = {
         eventId: row.eventId, occurredAt: event.occurredAt, type: event.type, payload: event.payload,
         deviceId: typeof event.deviceId === 'string' ? event.deviceId : undefined,
-      })
+      }
+      events.push(entry.event)
     }
   }
-  return events.sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || a.eventId.localeCompare(b.eventId))
+  return { events, cache: next }
 }
 
 function SignIn({ onSession }: { onSession: (session: StoredSession) => void }) {
@@ -98,7 +110,10 @@ function SignIn({ onSession }: { onSession: (session: StoredSession) => void }) 
 function Workspace({ session, onLogout }: { session: StoredSession; onLogout: () => void }) {
   const [events, setEvents] = useState<TimelineEvent[]>([])
   const [search, setSearch] = useState('')
-  const [selectedEvent, setSelectedEvent] = useState<string>()
+  const historyCache = useRef(new Map<string, CachedEvent>())
+  const refreshVersion = useRef(0)
+  const [deleteSelection, setDeleteSelection] = useState<string[]>([])
+  const [deleting, setDeleting] = useState(false)
   const [date, setDate] = useState('')
   const [status, setStatus] = useState('')
   const [removing, setRemoving] = useState(false)
@@ -196,11 +211,18 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   }
 
   async function refresh() {
+    const version = ++refreshVersion.current
     const bytes = decodeBytes(session.historyKey)
     try {
       const key = await importHistoryKey(bytes)
-      const local = await timeline(key)
-      if (!abort.signal.aborted) setEvents(local)
+      const local = await readHistory(key, historyCache.current)
+      if (!abort.signal.aborted && version === refreshVersion.current) {
+        if (local.cache.size !== historyCache.current.size
+          || [...local.cache].some(([id, value]) => historyCache.current.get(id) !== value)) {
+          historyCache.current = local.cache
+          setEvents(local.events)
+        }
+      }
     } finally {
       bytes.fill(0)
     }
@@ -284,26 +306,33 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
     }
   }
 
-  async function deleteEvent(eventId: string) {
-    if (abort.signal.aborted || !window.confirm('Delete this event from your synced history?')) return
+  async function deleteMatchingHistory() {
+    if (deleting || !deleteSelection.length || abort.signal.aborted) return
+    setDeleting(true)
     try {
-      await storage.enqueue({ kind: 'delete', eventId, operationId: crypto.randomUUID() })
-      await refresh()
+      await invoke('delete_events', {
+        operations: deleteSelection.map(eventId => ({ kind: 'delete', eventId, operationId: crypto.randomUUID() })),
+      })
+      setDeleteSelection([])
       await synchronize()
     } catch (error) {
       setStatus(readable(error))
+    } finally {
+      setDeleting(false)
     }
   }
 
-  const usage = appUsage(events, date)
-  const needle = search.trim().toLowerCase()
-  const filtered = events.filter(event => (!date || event.occurredAt.startsWith(date))
-    && (!needle || (event.type + ' ' + JSON.stringify(event.payload)).toLowerCase().includes(needle)))
+  const usage = useMemo(() => appUsage(events, date), [events, date])
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    return events.filter(event => (!date || event.occurredAt.startsWith(date))
+      && (!needle || (event.type + ' ' + JSON.stringify(event.payload)).toLowerCase().includes(needle)))
+  }, [events, date, search])
 
   return <section className="panel">
     <header>
-      <div><h1>Timeline</h1><p>{session.handle}</p></div>
-      <button className="quiet" disabled={collectionBusy || accountBusy || quitting} onClick={() => removing ? void logout() : setConfirmLogout(true)}>{removing ? 'Retry sign out' : 'Sign out'}</button>
+      <div><h1>History</h1><p>{session.handle}</p></div>
+      <button className="quiet" disabled={collectionBusy || accountBusy || quitting || deleting} onClick={() => removing ? void logout() : setConfirmLogout(true)}>{removing ? 'Retry sign out' : 'Sign out'}</button>
     </header>
     {confirmLogout && <section className="panel" role="alertdialog" aria-label="Confirm sign out">
       <p>Signing out removes all history from this device. Unsynced changes will be lost. You can download history still on the server after signing in again.</p>
@@ -338,28 +367,20 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       <label className="check"><input type="checkbox" checked={autostart} disabled={quitting}
         onChange={event => void updateAutostart(event.target.checked)} />Launch at Windows sign-in</label>
       <AccountPanel session={session} onDeleted={logout} onBusy={setAccountBusy} />
-      <SummaryPanel events={events} session={session} signal={abort.signal} onEvent={id => {
-        setSelectedEvent(id)
-        setSearch('')
-        setDate('')
-        requestAnimationFrame(() => document.getElementById('event-' + id)?.scrollIntoView({ block: 'center' }))
-      }} />
+      <p>{filtered.length.toLocaleString()} matching events</p>
+      <button className="quiet" disabled={!filtered.length || deleting || quitting || !!deleteSelection.length}
+        onClick={() => setDeleteSelection(filtered.map(event => event.eventId))}>Delete matching history</button>
+      {!!deleteSelection.length && <section className="panel" role="alertdialog" aria-label="Confirm history deletion">
+        <p>Delete {deleteSelection.length.toLocaleString()} selected events on this device and all syncing devices?</p>
+        <button disabled={deleting} onClick={() => void deleteMatchingHistory()}>Delete selected history</button>
+        <button className="quiet" disabled={deleting} onClick={() => setDeleteSelection([])}>Cancel</button>
+      </section>}
+      <SummaryPanel events={events} session={session} signal={abort.signal} />
       {usage.length > 0 && <details className="summary">
         <summary>App usage</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>
       </details>}
-      <ul className="timeline">
-        {filtered.map(event => <li key={event.eventId} id={'event-' + event.eventId} className={selectedEvent === event.eventId ? 'selected' : undefined}>
-          <time dateTime={event.occurredAt}>{new Date(event.occurredAt).toLocaleString()}</time>
-          <div>
-            <strong>{event.type}</strong>
-            <div title={event.deviceId}>{event.deviceId === session.deviceId ? 'This device' : event.deviceId ? 'Device ' + event.deviceId.slice(0, 8) : 'Unknown device'}</div>
-            <button className="quiet" disabled={quitting} onClick={() => void deleteEvent(event.eventId)}>Delete</button>
-          </div>
-          <span>{JSON.stringify(event.payload)}</span>
-        </li>)}
-      </ul>
-      {!filtered.length && <p>No events to display.</p>}
+
     </>}
     {status && <p role="status">{status}</p>}
   </section>

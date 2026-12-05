@@ -124,20 +124,26 @@ impl History {
     }
 
     pub fn enqueue(&mut self, operation: &Operation) -> Result<()> {
-        let (event_id, ciphertext) = match &operation.change {
-            Change::Add {
-                event_id,
-                ciphertext,
-            } => (event_id, Some(ciphertext.as_str())),
-            Change::Delete { event_id } => (event_id, None),
-            Change::Expire { .. } => return Err(rusqlite::Error::InvalidQuery),
-        };
+        self.enqueue_batch(std::slice::from_ref(operation))
+    }
+
+    pub fn enqueue_batch(&mut self, operations: &[Operation]) -> Result<()> {
         let transaction = self.0.transaction()?;
-        apply_change(&transaction, &operation.change)?;
-        transaction.execute(
-            "INSERT INTO outbox (operation_id, event_id, ciphertext) VALUES (?1, ?2, ?3)",
-            params![operation.operation_id, event_id, ciphertext],
-        )?;
+        for operation in operations {
+            let (event_id, ciphertext) = match &operation.change {
+                Change::Add {
+                    event_id,
+                    ciphertext,
+                } => (event_id, Some(ciphertext.as_str())),
+                Change::Delete { event_id } => (event_id, None),
+                Change::Expire { .. } => return Err(rusqlite::Error::InvalidQuery),
+            };
+            apply_change(&transaction, &operation.change)?;
+            transaction.execute(
+                "INSERT INTO outbox (operation_id, event_id, ciphertext) VALUES (?1, ?2, ?3)",
+                params![operation.operation_id, event_id, ciphertext],
+            )?;
+        }
         transaction.commit()
     }
 

@@ -281,6 +281,20 @@ pub fn enqueue(storage: State<'_, Storage>, operation: Operation) -> Result<(), 
 }
 
 #[tauri::command]
+pub fn delete_events(
+    storage: State<'_, Storage>,
+    operations: Vec<Operation>,
+) -> Result<(), String> {
+    if operations
+        .iter()
+        .any(|operation| !matches!(&operation.change, Change::Delete { .. }))
+    {
+        return Err("Expected deletion operations.".into());
+    }
+    storage.history(|history| history.enqueue_batch(&operations))
+}
+
+#[tauri::command]
 pub fn pending(storage: State<'_, Storage>, limit: u32) -> Result<Vec<Operation>, String> {
     storage.history(|history| history.pending(limit.min(200)))
 }

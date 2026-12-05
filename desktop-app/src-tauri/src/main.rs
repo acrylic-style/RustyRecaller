@@ -41,6 +41,7 @@ fn main() {
             storage::save_summary,
             storage::delete_summary,
             storage::enqueue,
+            storage::delete_events,
             storage::pending,
             storage::acknowledge,
             storage::cursor,
