@@ -13,6 +13,7 @@ import { AccountPanel } from './account-panel.tsx'
 import { SummaryPanel } from './summary-panel.tsx'
 import { appUsage, matchesDateRange, utcDateRange } from './timeline.ts'
 import type { TimelineEvent } from './timeline.ts'
+import { TimelinePanel } from './timeline-panel.tsx'
 import './style.css'
 
 function readable(error: unknown) {
@@ -403,6 +404,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
           </div>
         </section>}
       </section>
+      <TimelinePanel key={JSON.stringify([fromDate, throughDate, search])} events={filtered} />
       {usage.length > 0 && <details className="panel section-disclosure">
         <summary>App usage</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>

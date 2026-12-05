@@ -61,3 +61,12 @@ a { color: var(--accent); }
 .card-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .card-heading h2 { display: inline; margin: 0; }
 .collection-details .filters { margin-bottom: 0; }
+.timeline-list { list-style: none; margin: 0; padding: 0; background: var(--inset); border: 1px solid var(--border); border-radius: 8px; }
+.timeline-list li { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr); gap: 4px 16px; padding: 9px 12px; overflow-wrap: anywhere; }
+.timeline-list li + li { border-top: 1px solid var(--divider); }
+.timeline-list time { font-variant-numeric: tabular-nums; }
+.timeline-detail, .timeline-empty { color: var(--muted); }
+.timeline-pagination { border-top: 0; }
+@media (max-width: 520px) {
+  .timeline-list li { grid-template-columns: minmax(0, 1fr); }
+}
