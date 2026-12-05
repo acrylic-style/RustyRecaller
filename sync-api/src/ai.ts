@@ -102,7 +102,7 @@ export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = (...
     try {
       upstream = await request(endpoint, {
         method: 'POST',
-        redirect: 'error',
+        redirect: 'manual',
         signal,
         headers: { authorization: 'Bearer ' + config.apiKey, 'content-type': 'application/json' },
         body: JSON.stringify({
