@@ -105,3 +105,7 @@ a { color: var(--accent); }
 .timeline-group { z-index: 1; min-width: 12px; background: var(--accent); font-size: 10px; }
 .timeline-group:hover, .timeline-group:focus-visible { z-index: 2; }
 .timeline-group-details { max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
+.history-facets { align-items: start; }
+.history-facets > details { border: 1px solid var(--divider); border-radius: 6px; padding: 6px 10px; }
+.history-facets summary { cursor: pointer; }
+.history-facet-options { max-width: min(20rem, 65vw); max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }

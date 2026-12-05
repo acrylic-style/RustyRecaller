@@ -30,8 +30,13 @@ function describe(event: TimelineEvent) {
     }
     case 'window.active':
       return { lane: 'Active window', label: field('app') || 'Window', detail: field('title'), colorKey: field('app') }
-    case 'ide.file_activated':
-      return { lane: 'VS Code · ' + (field('workspace') || 'Unknown workspace'), label: field('relativePath') || 'File opened', detail: '', colorKey: field('workspace') }
+    case 'ide.file_activated': {
+      const workspace = field('workspace') || 'Unknown workspace'
+      const target = field('workTarget')
+      const lane = target && target !== 'Local' ? `VS Code · ${target} · ${workspace}` : `VS Code · ${workspace}`
+      const detail = [field('repository'), payload?.detachedHead === true ? 'Detached HEAD' : field('branch')].filter(Boolean).join(' · ')
+      return { lane, label: field('relativePath') || 'File opened', detail, colorKey: workspace }
+    }
     case 'shell.command':
       return { lane: 'Linux shell', label: field('command') || 'Command',
         detail: `${payload?.durationMs ?? '?'} ms · exit ${payload?.exitCode ?? '?'}`, colorKey: field('command') }

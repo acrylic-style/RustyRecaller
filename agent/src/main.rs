@@ -188,7 +188,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
-            if let Some(event) = active.then(|| update.file_event()).flatten() {
+            if let Some(event) = active.then(|| update.file_event(git_enabled)).flatten() {
                 serde_json::to_writer(&mut stdout, &event)?;
                 writeln!(stdout)?;
                 stdout.flush()?;

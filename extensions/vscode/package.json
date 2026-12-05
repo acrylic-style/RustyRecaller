@@ -1,12 +1,21 @@
 {
   "name": "rustyrecaller",
   "displayName": "RustyRecaller",
+  "description": "Track VS Code file switches and discover Git repositories for RustyRecaller Desktop.",
   "version": "0.1.0",
-  "publisher": "rustyrecaller",
+  "publisher": "acrylic-style",
+  "icon": "icon.png",
+  "categories": ["Other"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/acrylic-style/RustyRecaller.git",
+    "directory": "extensions/vscode"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },
   "main": "./dist/extension.js",
+  "files": ["dist/extension.js", "icon.png", "README.md"],
   "extensionKind": [
     "ui"
   ],
@@ -31,7 +40,8 @@
     ]
   },
   "scripts": {
-    "build": "tsc -p ."
+    "build": "tsc -p .",
+    "package": "npm run build && node -e \"require('node:fs').mkdirSync('../../dist', { recursive: true })\" && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --allow-missing-repository --skip-license --out ../../dist"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

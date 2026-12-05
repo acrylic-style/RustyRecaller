@@ -29,6 +29,10 @@ pub struct WorkspaceUpdate {
     pub folders: Vec<PathBuf>,
     relative_path: Option<String>,
     workspace: Option<String>,
+    work_target: Option<String>,
+    repository: Option<String>,
+    branch: Option<String>,
+    detached_head: Option<bool>,
 }
 
 pub struct IdePipe {
@@ -144,7 +148,7 @@ impl Drop for IdePipe {
 }
 
 impl WorkspaceUpdate {
-    pub fn file_event(&self) -> Option<Value> {
+    pub fn file_event(&self, collect_git: bool) -> Option<Value> {
         let relative_path = self.relative_path.as_ref()?;
         if relative_path.is_empty()
             || relative_path.contains(['\\', ':', '\0'])
@@ -159,7 +163,14 @@ impl WorkspaceUpdate {
             "schemaVersion": 1,
             "eventId": uuid::Uuid::new_v4().to_string(),
             "occurredAt": chrono::Utc::now(),
-            "payload": { "relativePath": relative_path, "workspace": self.workspace },
+            "payload": {
+                "relativePath": relative_path,
+                "workspace": self.workspace,
+                "workTarget": self.work_target,
+                "repository": if collect_git { self.repository.as_deref() } else { None },
+                "branch": if collect_git { self.branch.as_deref() } else { None },
+                "detachedHead": collect_git && self.detached_head == Some(true),
+            },
         }))
     }
 }

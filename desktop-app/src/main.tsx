@@ -13,6 +13,7 @@ import { AccountPanel } from './account-panel.tsx'
 import { SummaryPanel } from './summary-panel.tsx'
 import { appUsage, matchesDateRange, localDateRange } from './timeline.ts'
 import type { TimelineEvent } from './timeline.ts'
+import { HistoryFacets, matchesFacets, type FacetSelections } from './history-facets.tsx'
 import { TimelinePanel } from './timeline-panel.tsx'
 import './style.css'
 
@@ -117,6 +118,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   const [deleting, setDeleting] = useState(false)
   const [fromDate, setFromDate] = useState('')
   const [throughDate, setThroughDate] = useState('')
+  const [facets, setFacets] = useState<FacetSelections>({})
   const [status, setStatus] = useState('')
   const [removing, setRemoving] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
@@ -325,13 +327,14 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   }
 
   const range = useMemo(() => localDateRange(fromDate, throughDate), [fromDate, throughDate])
-  const hasFilters = Boolean(fromDate || throughDate || search.trim())
-  const filtered = useMemo(() => {
+  const hasFilters = Boolean(fromDate || throughDate || search.trim() || Object.values(facets).some(selected => selected.length))
+  const dateAndSearchMatches = useMemo(() => {
     const needle = search.trim().toLowerCase()
     if (!range) return []
     return events.filter(event => matchesDateRange(event, range)
       && (!needle || (event.type + ' ' + JSON.stringify(event.payload)).toLowerCase().includes(needle)))
   }, [events, range, search])
+  const filtered = useMemo(() => dateAndSearchMatches.filter(event => matchesFacets(event, facets)), [dateAndSearchMatches, facets])
   const usage = useMemo(() => appUsage(filtered, range), [filtered, range])
 
   return <section className="workspace">
@@ -390,6 +393,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
           <label>Through<input type="date" value={throughDate} disabled={!!deleteSelection.length}
             onChange={event => setThroughDate(event.target.value)} /></label>
         </div>
+        <HistoryFacets events={dateAndSearchMatches} selections={facets} onChange={setFacets} disabled={!!deleteSelection.length} />
         {!range && <p role="alert">The end date must be on or after the start date.</p>}
         <div className="results-bar">
           <span aria-live="polite"><strong>{filtered.length.toLocaleString()}</strong> {hasFilters ? 'matching events' : 'total events'}</span>
@@ -404,7 +408,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
           </div>
         </section>}
       </section>
-      <TimelinePanel key={JSON.stringify([fromDate, throughDate, search])} events={filtered} />
+      <TimelinePanel key={JSON.stringify([fromDate, throughDate, search, facets])} events={filtered} />
       {usage.length > 0 && <details className="panel section-disclosure">
         <summary>App usage</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>
