@@ -7,13 +7,14 @@ const HOUR = 3_600_000
 const MIN_ZOOM = 1000
 const MARK_LIMIT = 240
 const timestamp = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC',
+  year: 'numeric', month: 'short', day: 'numeric',
+  hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
 })
 const axisSeconds = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
 })
 const axisTime = new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
+  hour: '2-digit', minute: '2-digit',
 })
 
 function describe(event: TimelineEvent) {
@@ -112,7 +113,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
       lanes.set(key, row)
       const left = (Math.max(onset, start) - start) / span * 100
       const width = (Math.min(stop, end) - Math.max(onset, start)) / span * 100
-      const when = timestamp.format(onset) + (stop > onset ? ' – ' + timestamp.format(stop) : '') + ' UTC'
+      const when = timestamp.format(onset) + (stop > onset ? ' – ' + timestamp.format(stop) : '')
       row.marks.push({
         id: event.eventId, left, width, label, detail, when,
         text: [label, detail, when].filter(Boolean).join(' · '), background: color(colorKey),
@@ -210,7 +211,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
           <button className="quiet" disabled={!zoom && page <= 0} onClick={() => showPage(Math.max(0, page - 1))}>Later</button>
         </nav>
       </div>
-      <p className="timeline-detail">{timestamp.format(start)} – {timestamp.format(end)} UTC</p>
+      <p className="timeline-detail">{timestamp.format(start)} – {timestamp.format(end)}</p>
       <div className="timeline-chart" data-panning={panning} data-zoomed={!!zoom}
         onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan}
         onPointerCancel={endPan} onLostPointerCapture={endPan}

@@ -11,7 +11,7 @@ import type { StoredSession } from './storage.ts'
 import { createSyncClient } from './sync.ts'
 import { AccountPanel } from './account-panel.tsx'
 import { SummaryPanel } from './summary-panel.tsx'
-import { appUsage, matchesDateRange, utcDateRange } from './timeline.ts'
+import { appUsage, matchesDateRange, localDateRange } from './timeline.ts'
 import type { TimelineEvent } from './timeline.ts'
 import { TimelinePanel } from './timeline-panel.tsx'
 import './style.css'
@@ -324,7 +324,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
     }
   }
 
-  const range = useMemo(() => utcDateRange(fromDate, throughDate), [fromDate, throughDate])
+  const range = useMemo(() => localDateRange(fromDate, throughDate), [fromDate, throughDate])
   const hasFilters = Boolean(fromDate || throughDate || search.trim())
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase()
@@ -385,9 +385,9 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         <div className="filters history-filters">
           <label>Search history<input placeholder="App, file or branch" value={search}
             disabled={!!deleteSelection.length} onChange={event => setSearch(event.target.value)} /></label>
-          <label>From (UTC)<input type="date" value={fromDate} disabled={!!deleteSelection.length}
+          <label>From<input type="date" value={fromDate} disabled={!!deleteSelection.length}
             onChange={event => setFromDate(event.target.value)} /></label>
-          <label>Through (UTC)<input type="date" value={throughDate} disabled={!!deleteSelection.length}
+          <label>Through<input type="date" value={throughDate} disabled={!!deleteSelection.length}
             onChange={event => setThroughDate(event.target.value)} /></label>
         </div>
         {!range && <p role="alert">The end date must be on or after the start date.</p>}

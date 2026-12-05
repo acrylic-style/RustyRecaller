@@ -1,5 +1,6 @@
 import { parseServerUrl } from './auth.ts'
 
+import { addLocalDays, localDateRange, localDateString } from './timeline.ts'
 import type { TimelineEvent } from './timeline.ts'
 
 export interface SummaryInput {
@@ -27,10 +28,18 @@ type Bucket = {
   files: Map<string, number>
 }
 
-function aggregate(events: TimelineEvent[], start: number, end: number, width: number, includeNames: boolean) {
+function aggregate(events: TimelineEvent[], start: number, end: number, width: number, includeNames: boolean, calendarDays = 0) {
+  const base = new Date(start)
+  const baseDay = Date.parse(localDateString(base) + 'T00:00:00Z')
+  const slotAt = (time: number) => {
+    if (!calendarDays) return start + Math.floor((time - start) / width) * width
+    const date = Date.parse(localDateString(new Date(time)) + 'T00:00:00Z')
+    return addLocalDays(base, Math.floor((date - baseDay) / (calendarDays * day)) * calendarDays)
+  }
+  const nextSlot = (slot: number) => calendarDays ? addLocalDays(new Date(slot), calendarDays) : slot + width
   const buckets = new Map<number, Map<string, Bucket>>()
   function bucket(at: number, event: TimelineEvent) {
-    const slot = start + Math.floor((at - start) / width) * width
+    const slot = slotAt(at)
     if (!buckets.has(slot)) buckets.set(slot, new Map())
     const types = buckets.get(slot)!
     const type = event.type.startsWith('git.') ? 'git.activity' : event.type
@@ -52,7 +61,7 @@ function aggregate(events: TimelineEvent[], start: number, end: number, width: n
     if (event.type === 'window.active') {
       const stop = Math.min(end, Date.parse(String(data.endedAt)))
       for (let cursor = Math.max(start, time); cursor < stop;) {
-        const boundary = start + (Math.floor((cursor - start) / width) + 1) * width
+        const boundary = nextSlot(slotAt(cursor))
         const next = Math.min(boundary, stop)
         const group = bucket(cursor, event)
         count(group.counts, data.app, next - cursor)
@@ -88,7 +97,7 @@ function aggregate(events: TimelineEvent[], start: number, end: number, width: n
       commits: total.commits + project.commits, switches: total.switches + project.switches,
       added: total.added + project.added, deleted: total.deleted + project.deleted,
     }), { commits: 0, switches: 0, added: 0, deleted: 0 })
-    const through = Math.min(slot + width, end)
+    const through = Math.min(nextSlot(slot), end)
     const compact = (details: object) => JSON.stringify({ through: new Date(through).toISOString(), eventCount: group.ids.size, ...details })
     const details = type === 'window.active'
       ? compact({ totalMilliseconds: [...group.counts.values()].reduce((a, b) => a + b, 0), appMilliseconds: top(group.counts), ...(includeNames ? { titleMilliseconds: top(group.files) } : {}) })
@@ -100,12 +109,12 @@ function aggregate(events: TimelineEvent[], start: number, end: number, width: n
 }
 
 export function prepareSummary(events: TimelineEvent[], from: string, through: string, includeNames = false) {
-  const start = Date.parse(from + 'T00:00:00Z')
-  const end = Date.parse(through + 'T00:00:00Z') + day
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) throw new Error('Choose a valid UTC date range.')
-  if (end - start > 366 * day) throw new Error('Choose a range of at most 366 days.')
-  for (const [width, label] of [[day / 48, '30-minute'], [day, 'daily'], [7 * day, '7-day']] as const) {
-    const entries = aggregate(events, start, end, width, includeNames).map((item, index) => ({ ...item, ref: index + 1 }))
+  const range = localDateRange(from, through)
+  if (!range || !from || !through) throw new Error('Choose a valid date range.')
+  const { start, end } = range
+  if (end > addLocalDays(new Date(start), 366)) throw new Error('Choose a range of at most 366 days.')
+  for (const [width, label, days] of [[day / 48, '30-minute', 0], [day, 'daily', 1], [7 * day, '7-day', 7]] as const) {
+    const entries = aggregate(events, start, end, width, includeNames, days).map((item, index) => ({ ...item, ref: index + 1 }))
     if (!entries.length) throw new Error('No events in this date range.')
     if (entries.length <= 180 && entries.every(item => item.details.length <= 4096)
       && encoder.encode(JSON.stringify(wireItems(entries))).byteLength <= 16 * 1024) return { entries, label }

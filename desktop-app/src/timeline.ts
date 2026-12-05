@@ -6,13 +6,27 @@ export interface TimelineEvent {
   deviceId?: string
 }
 
-export function utcDateRange(from: string, through: string) {
-  const start = from ? Date.parse(from + 'T00:00:00Z') : -Infinity
-  const end = through ? Date.parse(through + 'T00:00:00Z') + 86_400_000 : Infinity
+export function localDateString(date: Date) {
+  const year = String(date.getFullYear()).padStart(4, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function addLocalDays(date: Date, days: number) {
+  const next = new Date(date)
+  next.setDate(date.getDate() + days)
+  next.setHours(0, 0, 0, 0)
+  return next.getTime()
+}
+
+export function localDateRange(from: string, through: string) {
+  const start = from ? Date.parse(from + 'T00:00:00') : -Infinity
+  const end = through ? addLocalDays(new Date(through + 'T00:00:00'), 1) : Infinity
   return start < end ? { start, end } : null
 }
 
-type DateRange = NonNullable<ReturnType<typeof utcDateRange>>
+type DateRange = NonNullable<ReturnType<typeof localDateRange>>
 
 export function matchesDateRange(event: TimelineEvent, range: DateRange) {
   const start = Date.parse(event.occurredAt)

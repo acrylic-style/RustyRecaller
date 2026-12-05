@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { localDateString } from './timeline.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { decodeBytes, decryptSummary, encryptSummary, importHistoryKey } from './crypto.ts'
 import { apiRequest } from './network.ts'
@@ -16,7 +17,7 @@ export function SummaryPanel({ events, session, signal }: {
   session: StoredSession
   signal: AbortSignal
 }) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateString(new Date())
   const [from, setFrom] = useState(today)
   const [through, setThrough] = useState(today)
   const [includeNames, setIncludeNames] = useState(false)
@@ -186,8 +187,8 @@ export function SummaryPanel({ events, session, signal }: {
   return <details className="panel section-disclosure">
     <summary>AI summary</summary>
     <div className="filters">
-      <label>From (UTC)<input type="date" value={from} disabled={busy} onChange={e => { setFrom(e.target.value); invalidate() }} /></label>
-      <label>Through (UTC)<input type="date" value={through} disabled={busy} onChange={e => { setThrough(e.target.value); invalidate() }} /></label>
+      <label>From<input type="date" value={from} disabled={busy} onChange={e => { setFrom(e.target.value); invalidate() }} /></label>
+      <label>Through<input type="date" value={through} disabled={busy} onChange={e => { setThrough(e.target.value); invalidate() }} /></label>
       <label>AI route<select value={mode} disabled={busy} onChange={e => { setMode(e.target.value); setApiKey(''); invalidate() }}>
         <option value="standard">Standard AI</option>
         <option value="byok">Bring your own API key</option>
@@ -217,7 +218,7 @@ export function SummaryPanel({ events, session, signal }: {
         {preview.events.map(event => <li key={event.ref}>
           <label className="check"><input type="checkbox" disabled={busy} checked={!excluded.includes(event.ref)}
             onChange={e => setExcluded(e.target.checked ? excluded.filter(ref => ref !== event.ref) : [...excluded, event.ref])} />
-            <span>{event.occurredAt} · {event.type} · {event.details}</span></label>
+            <span>{new Date(event.occurredAt).toLocaleString()} · {event.type} · {event.details}</span></label>
         </li>)}
       </ul>
       <button disabled={busy || excluded.length === preview.events.length} onClick={() => void run(summarize)}>Summarize selected groups</button>
