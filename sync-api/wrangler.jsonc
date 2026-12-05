@@ -1,14 +1,39 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "rustyrecaller-sync",
+  "account_id": "25b0cbcd514595ee6804118b47fb7e30",
   "main": "src/worker.ts",
   "compatibility_date": "2026-08-04",
-  "compatibility_flags": ["nodejs_compat"],
-  "build": { "command": "node scripts/prepare-worker-opaque.mjs" },
-  "alias": { "@serenity-kit/opaque": "./.worker-generated/opaque.js" },
-  "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }
+  "compatibility_flags": [
+    "nodejs_compat"
   ],
-  "triggers": { "crons": ["*/5 * * * *"] },
-  "observability": { "enabled": false }
+  "build": {
+    "command": "node scripts/prepare-worker-opaque.mjs"
+  },
+  "alias": {
+    "@serenity-kit/opaque": "./.worker-generated/opaque.js"
+  },
+  "routes": [
+    {
+      "pattern": "recall.acrylicstyle.dev",
+      "custom_domain": true
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "c5678d626fe14b1e97392353abc48d9d"
+    }
+  ],
+  "vars": {
+    "AI_MODEL": "gpt-6-luna"
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "observability": {
+    "enabled": false
+  }
 }
