@@ -75,3 +75,13 @@ DATABASE_URL="$ISOLATED_RESTORE_DATABASE_URL" node sync-api/scripts/verify-resto
 ```
 
 マニフェストにはアカウント・端末・イベントの ID が含まれるため、バックアップと同じアクセス制御で保管します。検査は削除済みアカウント、失効済み端末、削除マーカーと同期カーソルの巻き戻りを検出します。現在のマニフェストが取れない場合は、提供元の WAL 到達点で削除・失効を含むことを確認できるまで、復元先への同期を再開しません。実際の復元と切替は、DB 提供元を決めた後に公開前の演習で確認します。
+
+## AI 要約のエラー調査
+
+開発用 Compose では次のコマンドで API のログを確認します。
+
+```sh
+docker compose --env-file .env -f compose.dev.yaml logs -f api
+```
+
+標準 AI が 502 を返した場合は、画面に表示された Request ID と同じ `requestId` の `ai_summary_failed` を探します。`reason` で上流 HTTP エラー、接続失敗、タイムアウト、応答形式や参照の検証失敗を区別できます。取得できた場合は上流のステータス、リクエスト ID、既知のエラーコード（`upstreamErrorCode`）も出力します。Workers では Wrangler のライブテールで確認できます。要約本文、認証情報、上流エラー本文はアプリのログに出力しません。BYOK と端末内モデルはデスクトップから提供元に直接接続します。

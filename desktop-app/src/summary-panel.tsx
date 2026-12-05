@@ -106,7 +106,13 @@ export function SummaryPanel({ events, session, signal, onEvent }: {
       method: 'POST', headers: authorization ? { authorization } : undefined,
       body: JSON.stringify(body), signal,
     })
-    if (!response.ok) throw new Error(`Summary request failed (HTTP ${response.status}).`)
+    if (!response.ok) {
+      const source = provider.direct ? 'Model provider' : 'RustyRecaller server'
+      const error = provider.direct ? null : await response.json().catch(() => null)
+      const requestId = typeof error?.requestId === 'string' && /^[0-9a-f-]{36}$/.test(error.requestId)
+        ? ` Request ID: ${error.requestId}.` : ''
+      throw new Error(`${source} summary request failed (HTTP ${response.status}).${requestId}`)
+    }
     const output = await response.json()
     setResultSaved(false)
     setResult(linkSummary(provider.direct ? JSON.parse(output.choices?.[0]?.message?.content ?? 'null') : output, selected))

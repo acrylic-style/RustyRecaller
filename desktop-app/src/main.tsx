@@ -113,7 +113,8 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   const [settingsReady, setSettingsReady] = useState(false)
   const [afkMinutes, setAfkMinutes] = useState(5)
   const [titleApps, setTitleApps] = useState('')
-  const [gitRepositories, setGitRepositories] = useState('')
+  const [titleMode, setTitleMode] = useState<'allowList' | 'all' | 'off'>('allowList')
+  const [collectGit, setCollectGit] = useState(true)
   const [collector] = useState(() => {
     let pending: Promise<void> | undefined
     let buffered: TimelineEvent[] = []
@@ -156,10 +157,11 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       if (!ciphertext || abort.signal.aborted) return
       const value = await decryptCollectionSettings(await collectionKey(), ciphertext)
       if (!value || typeof value !== 'object' || abort.signal.aborted) return
-      const { afkMinutes, titleApps, gitRepositories } = value as Record<string, unknown>
+      const { afkMinutes, titleApps, titleMode, collectGit } = value as Record<string, unknown>
       if (typeof afkMinutes === 'number' && Number.isInteger(afkMinutes) && afkMinutes >= 1 && afkMinutes <= 1440) setAfkMinutes(afkMinutes)
       if (typeof titleApps === 'string') setTitleApps(titleApps)
-      if (typeof gitRepositories === 'string') setGitRepositories(gitRepositories)
+      if (titleMode === 'allowList' || titleMode === 'all' || titleMode === 'off') setTitleMode(titleMode)
+      if (typeof collectGit === 'boolean') setCollectGit(collectGit)
     } catch (error) {
       if (!abort.signal.aborted) setStatus(readable(error))
     } finally {
@@ -176,12 +178,13 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         await collector.flush()
         await refresh()
       } else {
-        const ciphertext = await encryptCollectionSettings(await collectionKey(), { afkMinutes, titleApps, gitRepositories })
+        const ciphertext = await encryptCollectionSettings(await collectionKey(), { afkMinutes, titleApps, titleMode, collectGit })
         await invoke('set_collection_settings', { ciphertext })
         await invoke('start_collection', {
           afkMinutes,
           titleApps: titleApps.split(',').map(value => value.trim()).filter(Boolean),
-          gitRepositories: gitRepositories.split('\n').map(value => value.trim()).filter(Boolean),
+          titleMode,
+          collectGit,
         })
         setCollecting(true)
       }
@@ -270,7 +273,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       void pause.then(unlisten => unlisten())
       void quitListener.then(unlisten => unlisten())
     }
-  }, [collecting, collectionBusy, accountBusy, removing, quitting, afkMinutes, titleApps, gitRepositories])
+  }, [collecting, collectionBusy, accountBusy, removing, quitting, afkMinutes, titleApps, titleMode, collectGit])
 
   async function updateAutostart(enabled: boolean) {
     try {
@@ -311,10 +314,19 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       <div className="filters">
         <label>AFK minutes<input type="number" min={1} max={1440} value={afkMinutes} disabled={collecting || !settingsReady}
           onChange={event => setAfkMinutes(Number(event.target.value))} /></label>
-        <label>Apps allowed to record titles<input placeholder="Code.exe, idea64.exe" value={titleApps}
-          disabled={collecting || !settingsReady} onChange={event => setTitleApps(event.target.value)} /></label>
-        <label>Git repositories (one absolute path per line)<textarea value={gitRepositories}
-          disabled={collecting || !settingsReady} onChange={event => setGitRepositories(event.target.value)} /></label>
+        <label>Window titles<select value={titleMode} disabled={collecting || !settingsReady}
+          onChange={event => {
+            const mode = event.target.value
+            if (mode === 'allowList' || mode === 'all' || mode === 'off') setTitleMode(mode)
+          }}>
+          <option value="allowList">Allowlist only</option>
+          <option value="all">All apps</option>
+          <option value="off">Off</option>
+        </select></label>
+        {titleMode === 'allowList' && <label>Apps allowed to record titles<input placeholder="Code.exe, idea64.exe" value={titleApps}
+          disabled={collecting || !settingsReady} onChange={event => setTitleApps(event.target.value)} /></label>}
+        <label className="check"><input type="checkbox" checked={collectGit} disabled={collecting || !settingsReady}
+          onChange={event => setCollectGit(event.target.checked)} />Collect Git changes from enabled VS Code workspaces</label>
         <button disabled={!settingsReady || quitting || collectionBusy || !Number.isInteger(afkMinutes) || afkMinutes < 1 || afkMinutes > 1440}
           onClick={() => void toggleCollection()}>{collecting ? 'Pause collection' : 'Start collection'}</button>
       </div>

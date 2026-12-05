@@ -22,11 +22,11 @@
     "commands": [
       {
         "command": "rustyrecaller.enable",
-        "title": "RustyRecaller: Enable File Tracking for This Workspace"
+        "title": "RustyRecaller: Enable File and Git Tracking for This Workspace"
       },
       {
         "command": "rustyrecaller.disable",
-        "title": "RustyRecaller: Disable File Tracking for This Workspace"
+        "title": "RustyRecaller: Disable File and Git Tracking for This Workspace"
       }
     ]
   },

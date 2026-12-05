@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server'
 import postgres from 'postgres'
+import { log } from './log.ts'
 import { migrate } from './migrate.ts'
 import { createApp } from './index.ts'
 import { expireHistory, retentionDays } from './retention.ts'
@@ -22,7 +23,7 @@ async function runRetention() {
     await db`DELETE FROM login_challenges WHERE expires_at <= now()`
     await expireHistory(db, days)
   } catch {
-    console.error('History expiration failed')
+    log('error', 'retention_failed')
   } finally {
     setTimeout(runRetention, 60_000).unref()
   }
@@ -33,4 +34,6 @@ if (Boolean(OPENAI_API_KEY) !== Boolean(AI_MODEL)) {
 }
 const ai = OPENAI_API_KEY && AI_MODEL ? { apiKey: OPENAI_API_KEY, model: AI_MODEL } : undefined
 void runRetention()
-serve({ fetch: createApp(db, cursorSecret, opaqueServerSetup, ai).fetch, port: Number(PORT) })
+serve({ fetch: createApp(db, cursorSecret, opaqueServerSetup, ai).fetch, port: Number(PORT) }, address => {
+  log('info', 'server_listening', { port: address.port, standardAiEnabled: Boolean(ai), retentionDays: days })
+})

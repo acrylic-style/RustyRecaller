@@ -1,4 +1,5 @@
 import postgres from 'postgres'
+import { log } from './log.ts'
 import { createApp } from './index.ts'
 import { expireHistory, retentionDays } from './retention.ts'
 
@@ -22,7 +23,11 @@ function database(env: Env) {
 export default {
   async fetch(request: Request, env: Env, context: Context) {
     if (Boolean(env.OPENAI_API_KEY) !== Boolean(env.AI_MODEL)) {
-      return Response.json({ error: 'invalid_ai_configuration' }, { status: 503 })
+      const requestId = crypto.randomUUID()
+      log('error', 'invalid_ai_configuration', { requestId, status: 503 })
+      return Response.json({ error: 'invalid_ai_configuration', requestId }, {
+        status: 503, headers: { 'X-Request-Id': requestId, 'Cache-Control': 'no-store' },
+      })
     }
     const db = database(env)
     const ai = env.OPENAI_API_KEY && env.AI_MODEL ? { apiKey: env.OPENAI_API_KEY, model: env.AI_MODEL } : undefined

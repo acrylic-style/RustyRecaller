@@ -1,5 +1,5 @@
 use std::{
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
     ptr::null_mut,
     time::Instant,
 };
@@ -23,8 +23,11 @@ use windows_sys::Win32::{
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct FileSwitch {
-    relative_path: String,
+pub struct WorkspaceUpdate {
+    pub source_id: Option<uuid::Uuid>,
+    #[serde(default)]
+    pub folders: Vec<PathBuf>,
+    relative_path: Option<String>,
 }
 
 pub struct IdePipe {
@@ -77,7 +80,7 @@ impl IdePipe {
         })
     }
 
-    pub fn poll(&mut self, active: bool) -> Option<Value> {
+    pub fn poll(&mut self) -> Option<WorkspaceUpdate> {
         if self.connected.is_none() {
             let connected = unsafe {
                 ConnectNamedPipe(self.handle, null_mut()) != 0
@@ -95,7 +98,7 @@ impl IdePipe {
             self.disconnect();
             return None;
         }
-        let mut chunk = [0u8; 4096];
+        let mut chunk = [0u8; 65536];
         let mut length = 0;
         let read = unsafe {
             ReadFile(
@@ -113,10 +116,10 @@ impl IdePipe {
             return None;
         }
         self.buffer.extend_from_slice(&chunk[..length as usize]);
-        let event = if self.buffer.len() > 4096 {
+        let event = if self.buffer.len() > 65536 {
             None
         } else if let Some(bytes) = self.buffer.strip_suffix(b"\n") {
-            active.then(|| parse_event(bytes)).flatten()
+            serde_json::from_slice(bytes).ok()
         } else {
             return None;
         };
@@ -139,21 +142,23 @@ impl Drop for IdePipe {
     }
 }
 
-fn parse_event(bytes: &[u8]) -> Option<Value> {
-    let FileSwitch { relative_path } = serde_json::from_slice(bytes).ok()?;
-    if relative_path.is_empty()
-        || relative_path.contains(['\\', ':', '\0'])
-        || !Path::new(&relative_path)
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-    {
-        return None;
+impl WorkspaceUpdate {
+    pub fn file_event(&self) -> Option<Value> {
+        let relative_path = self.relative_path.as_ref()?;
+        if relative_path.is_empty()
+            || relative_path.contains(['\\', ':', '\0'])
+            || !Path::new(relative_path)
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+        {
+            return None;
+        }
+        Some(json!({
+            "type": "ide.file_activated",
+            "schemaVersion": 1,
+            "eventId": uuid::Uuid::new_v4().to_string(),
+            "occurredAt": chrono::Utc::now(),
+            "payload": { "relativePath": relative_path },
+        }))
     }
-    Some(json!({
-        "type": "ide.file_activated",
-        "schemaVersion": 1,
-        "eventId": uuid::Uuid::new_v4().to_string(),
-        "occurredAt": chrono::Utc::now(),
-        "payload": { "relativePath": relative_path },
-    }))
 }

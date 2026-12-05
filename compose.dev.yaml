@@ -14,6 +14,6 @@ services:
       dockerfile: sync-api/Dockerfile
     pull_policy: build
     ports: !override
-      - "127.0.0.1:${DEV_API_PORT:-3001}:3000"
+      - "${DEV_API_PORT:-3001}:3000"
 volumes:
   postgres:

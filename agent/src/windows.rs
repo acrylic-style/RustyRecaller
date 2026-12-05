@@ -16,9 +16,13 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::Window;
+use crate::{TitleMode, Window};
 
-pub fn foreground(idle_limit: u32, title_apps: &[String]) -> Option<Window> {
+pub fn foreground(
+    idle_limit: u32,
+    title_apps: &[String],
+    title_mode: &TitleMode,
+) -> Option<Window> {
     // Inspect the input desktop instead of recording windows from a lock screen or secure desktop.
     if !is_default_input_desktop() {
         return None;
@@ -39,10 +43,14 @@ pub fn foreground(idle_limit: u32, title_apps: &[String]) -> Option<Window> {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(window, &mut pid) };
     let app = process_name(pid)?;
-    let title = if title_apps
-        .iter()
-        .any(|allowed| allowed.eq_ignore_ascii_case(&app))
-    {
+    let collect_title = match title_mode {
+        TitleMode::All => true,
+        TitleMode::Off => false,
+        TitleMode::AllowList => title_apps
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(&app)),
+    };
+    let title = if collect_title {
         let mut buffer = [0u16; 1024];
         let len = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
         (len > 0).then(|| String::from_utf16_lossy(&buffer[..len as usize]))

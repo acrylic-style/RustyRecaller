@@ -74,6 +74,14 @@ impl Repository {
     }
 }
 
+pub fn workspace_root(folder: &Path) -> Option<PathBuf> {
+    if !folder.is_absolute() || !folder.is_dir() {
+        return None;
+    }
+    let root = PathBuf::from(text(folder, &["rev-parse", "--show-toplevel"])?);
+    root.is_absolute().then_some(root)
+}
+
 fn event(kind: &str, time: DateTime<Utc>, payload: Value) -> Value {
     json!({
         "type": kind, "schemaVersion": 1, "eventId": uuid::Uuid::new_v4().to_string(),
@@ -150,7 +158,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_commit_counts_without_capturing_file_contents() {
+    fn reads_commit_counts_without_capturing_file_contents() -> std::io::Result<()> {
         let path = std::env::temp_dir().join(format!("rustyrecaller-git-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&path).unwrap();
         let run = |args: &[&str]| assert!(git(&path, args).is_some(), "{args:?}");
@@ -165,6 +173,12 @@ mod tests {
             "-m",
             "initial",
         ]);
+        let nested = path.join("src");
+        std::fs::create_dir(&nested).unwrap();
+        assert_eq!(
+            workspace_root(&nested).unwrap().canonicalize()?,
+            path.canonicalize()?
+        );
         let mut repo = Repository::new(path.clone());
         assert!(repo.poll(Utc::now()).is_empty());
         std::fs::write(path.join("demo.txt"), "private text\n").unwrap();
@@ -187,6 +201,6 @@ mod tests {
         assert!(!events[0].to_string().contains("private text"));
         run(&["switch", "-c", "feature"]);
         assert_eq!(repo.poll(Utc::now())[0]["payload"]["branch"], "feature");
-        std::fs::remove_dir_all(path).unwrap();
+        std::fs::remove_dir_all(path)
     }
 }

@@ -34,7 +34,8 @@ impl Sidecar {
     fn start(
         afk_minutes: u16,
         title_apps: Vec<String>,
-        git_repositories: Vec<String>,
+        title_mode: String,
+        collect_git: bool,
     ) -> Result<Self, String> {
         let path = std::env::current_exe()
             .map_err(|error| error.to_string())?
@@ -47,7 +48,7 @@ impl Sidecar {
             .spawn()
             .map_err(|error| format!("Unable to start collector: {error}"))?;
         let message = serde_json::json!({
-            "kind": "start", "afkMinutes": afk_minutes, "titleApps": title_apps, "gitRepositories": git_repositories,
+            "kind": "start", "afkMinutes": afk_minutes, "titleApps": title_apps, "titleMode": title_mode, "collectGit": collect_git,
         });
         let stdin = child.stdin.as_mut().expect("piped stdin");
         if let Err(error) = writeln!(stdin, "{message}").and_then(|_| stdin.flush()) {
@@ -89,20 +90,33 @@ pub fn start_collection(
     collector: State<'_, Collector>,
     afk_minutes: u16,
     title_apps: Vec<String>,
-    git_repositories: Vec<String>,
+    title_mode: String,
+    collect_git: bool,
 ) -> Result<(), String> {
     #[cfg(windows)]
     {
         let mut state = collector.0.lock().map_err(|error| error.to_string())?;
         if state.process.is_none() {
-            state.process = Some(Sidecar::start(afk_minutes, title_apps, git_repositories)?);
+            state.process = Some(Sidecar::start(
+                afk_minutes,
+                title_apps,
+                title_mode,
+                collect_git,
+            )?);
         }
         crate::lifecycle::show_collection_state(&app, true);
         Ok(())
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, collector, afk_minutes, title_apps, git_repositories);
+        let _ = (
+            app,
+            collector,
+            afk_minutes,
+            title_apps,
+            title_mode,
+            collect_git,
+        );
         Err("Foreground collection is supported on Windows.".into())
     }
 }

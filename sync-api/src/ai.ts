@@ -4,6 +4,7 @@ import type { Sql } from 'postgres'
 import { z } from 'zod'
 import type { DeviceEnv } from './device-auth.ts'
 import { deviceAuth } from './device-auth.ts'
+import { log } from './log.ts'
 
 export interface AiConfig {
   model: string
@@ -29,8 +30,38 @@ const result = z.object({
   })).min(1).max(30),
 })
 
+const providerCodes = new Set([
+  'invalid_api_key', 'ip_not_authorized', 'model_not_found', 'insufficient_quota',
+  'rate_limit_exceeded', 'credit_balance_exhausted', 'api_key_spend_limit_exceeded',
+  'missing_scope', 'organization_deactivated',
+])
+
+async function providerErrorCode(response: Response) {
+  const reader = response.body?.getReader()
+  if (!reader) return undefined
+  const decoder = new TextDecoder()
+  let bytes = 0
+  let text = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > 8192) return undefined
+      text += decoder.decode(value, { stream: true })
+    }
+    const code = JSON.parse(text + decoder.decode())?.error?.code
+    return typeof code === 'string' && providerCodes.has(code) ? code : undefined
+  } catch {
+    return undefined
+  } finally {
+    void reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
 export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = fetch) {
-  const app = new Hono<DeviceEnv>()
+  const app = new Hono<DeviceEnv & { Variables: { requestId: string } }>()
   app.use('*', async (c, next) => {
     await next()
     c.header('Cache-Control', 'no-store')
@@ -44,11 +75,27 @@ export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = fetc
     const refs = new Set(parsed.data.events.map(event => event.ref))
     if (refs.size !== parsed.data.events.length) return c.json({ error: 'duplicate_event_reference' }, 400)
 
+    const requestId = c.get('requestId') ?? crypto.randomUUID()
+    const started = Date.now()
+    const signal = AbortSignal.timeout(15_000)
+    let status: number | undefined
+    let upstreamRequestId: string | undefined
+    let finishReason: string | undefined
+    let upstreamErrorCode: string | undefined
+    function failure(reason: string, error = 'summary_provider_failed') {
+      log('error', 'ai_summary_failed', {
+        requestId, provider: 'OpenAI', reason, upstreamStatus: status, upstreamRequestId, upstreamErrorCode, finishReason,
+        durationMs: Date.now() - started,
+      })
+      return c.json({ error, requestId }, 502)
+    }
+
+    let upstream: Response
     try {
-      const upstream = await request(endpoint, {
+      upstream = await request(endpoint, {
         method: 'POST',
         redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
+        signal,
         headers: { authorization: 'Bearer ' + config.apiKey, 'content-type': 'application/json' },
         body: JSON.stringify({
           model: config.model,
@@ -64,16 +111,41 @@ export function aiRoutes(db: Sql, config: AiConfig, request: typeof fetch = fetc
           ],
         }),
       })
-      if (!upstream.ok) return c.json({ error: 'summary_provider_failed' }, 502)
-      const completion = await upstream.json() as { choices?: { message?: { content?: string } }[] }
-      const summary = result.safeParse(JSON.parse(completion.choices?.[0]?.message?.content ?? 'null'))
-      if (!summary.success || summary.data.items.some(item => item.refs.some(ref => !refs.has(ref)))) {
-        return c.json({ error: 'invalid_summary_result' }, 502)
-      }
-      return c.json(summary.data)
     } catch {
-      return c.json({ error: 'summary_provider_failed' }, 502)
+      return failure(signal.aborted ? 'upstream_timeout' : 'upstream_connection_failed')
     }
+    status = upstream.status
+    const upstreamId = upstream.headers.get('x-request-id')
+    if (upstreamId && /^req_[a-zA-Z0-9_-]{1,96}$/.test(upstreamId)) upstreamRequestId = upstreamId
+    if (!upstream.ok) {
+      upstreamErrorCode = await providerErrorCode(upstream)
+      return failure('upstream_http_error')
+    }
+
+    let completion: { choices?: { finish_reason?: string; message?: { content?: string } }[] } | null
+    try {
+      completion = await upstream.json()
+    } catch {
+      return failure(signal.aborted ? 'upstream_timeout' : 'upstream_invalid_response')
+    }
+
+    let output: unknown
+    try {
+      const choice = completion?.choices?.[0]
+      const reason = choice?.finish_reason
+      if (reason === 'length' || reason === 'content_filter' || reason === 'stop') finishReason = reason
+      const content = choice?.message?.content
+      if (typeof content !== 'string' || !content) return failure('upstream_missing_content', 'invalid_summary_result')
+      output = JSON.parse(content)
+    } catch {
+      return failure('upstream_invalid_summary_json', 'invalid_summary_result')
+    }
+    const summary = result.safeParse(output)
+    if (!summary.success) return failure('invalid_summary_shape', 'invalid_summary_result')
+    if (summary.data.items.some(item => item.refs.some(ref => !refs.has(ref)))) {
+      return failure('unknown_event_reference', 'invalid_summary_result')
+    }
+    return c.json(summary.data)
   })
   return app
 }

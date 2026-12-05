@@ -69,8 +69,19 @@ impl Collector {
 }
 
 #[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum TitleMode {
+    AllowList,
+    All,
+    Off,
+}
+
+#[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use std::collections::{HashMap, HashSet};
     use std::io::{self, BufRead, Write};
+    use std::path::PathBuf;
     use std::sync::mpsc::{self, RecvTimeoutError};
     use std::time::{Duration, Instant};
 
@@ -84,7 +95,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Start {
             afk_minutes: u16,
             title_apps: Vec<String>,
-            git_repositories: Vec<std::path::PathBuf>,
+            title_mode: TitleMode,
+            collect_git: bool,
         },
         Stop,
     }
@@ -103,7 +115,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut collector = Collector::default();
     let mut config = None;
-    let mut repositories = Vec::new();
+    let mut repositories = HashMap::<PathBuf, git::Repository>::new();
+    let mut workspaces = HashMap::<uuid::Uuid, (Instant, HashSet<PathBuf>)>::new();
+    let mut git_enabled = false;
     let mut ide = None;
     let mut next_git_poll = Instant::now();
     let mut stdout = io::stdout().lock();
@@ -112,27 +126,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(Command::Start {
                 afk_minutes,
                 title_apps,
-                git_repositories,
+                title_mode,
+                collect_git,
             }) => {
-                repositories = git_repositories
-                    .into_iter()
-                    .filter(|path| path.is_absolute() && path.join(".git").exists())
-                    .map(git::Repository::new)
-                    .collect();
+                git_enabled = collect_git;
+                repositories.clear();
+                workspaces.clear();
                 next_git_poll = Instant::now();
                 ide = ide::IdePipe::open();
-                config = Some((u32::from(afk_minutes.clamp(1, 1440)) * 60_000, title_apps));
+                config = Some((
+                    u32::from(afk_minutes.clamp(1, 1440)) * 60_000,
+                    title_apps,
+                    title_mode,
+                ));
                 continue;
             }
             Ok(Command::Stop) => {
                 config = None;
                 repositories.clear();
+                workspaces.clear();
                 ide = None;
                 None
             }
             Err(RecvTimeoutError::Timeout) => config
                 .as_ref()
-                .and_then(|(idle, titles)| windows::foreground(*idle, titles)),
+                .and_then(|(idle, titles, mode)| windows::foreground(*idle, titles, mode)),
             Err(RecvTimeoutError::Disconnected) => {
                 if let Some(event) = collector.observe(None, Utc::now()) {
                     serde_json::to_writer(&mut stdout, &event)?;
@@ -147,14 +165,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             writeln!(stdout)?;
             stdout.flush()?;
         }
-        if let Some(event) = ide.as_mut().and_then(|pipe| pipe.poll(active)) {
-            serde_json::to_writer(&mut stdout, &event)?;
-            writeln!(stdout)?;
-            stdout.flush()?;
+        if let Some(update) = ide.as_mut().and_then(ide::IdePipe::poll) {
+            if git_enabled {
+                if let Some(source) = update.source_id {
+                    if update.folders.is_empty() {
+                        workspaces.remove(&source);
+                    } else {
+                        let roots = update
+                            .folders
+                            .iter()
+                            .filter_map(|folder| git::workspace_root(folder))
+                            .collect();
+                        workspaces.insert(source, (Instant::now(), roots));
+                    }
+                }
+            }
+            if let Some(event) = active.then(|| update.file_event()).flatten() {
+                serde_json::to_writer(&mut stdout, &event)?;
+                writeln!(stdout)?;
+                stdout.flush()?;
+            }
         }
         if active && Instant::now() >= next_git_poll {
             next_git_poll = Instant::now() + Duration::from_secs(5);
-            for repository in &mut repositories {
+            workspaces.retain(|_, (seen, _)| seen.elapsed() < Duration::from_secs(15));
+            let roots: HashSet<_> = workspaces
+                .values()
+                .flat_map(|(_, roots)| roots)
+                .cloned()
+                .collect();
+            repositories.retain(|path, _| roots.contains(path));
+            for root in roots {
+                repositories
+                    .entry(root.clone())
+                    .or_insert_with(|| git::Repository::new(root));
+            }
+            for repository in repositories.values_mut() {
                 for event in repository.poll(Utc::now()) {
                     serde_json::to_writer(&mut stdout, &event)?;
                     writeln!(stdout)?;
