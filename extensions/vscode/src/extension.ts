@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createConnection } from 'node:net'
-import { relative } from 'node:path'
+import { basename, relative } from 'node:path'
 import * as vscode from 'vscode'
 
 const consent = 'rustyrecaller.workspaceConsent'
@@ -12,7 +12,7 @@ export function activate(context: vscode.ExtensionContext) {
   const sourceId = randomUUID()
   let sending = false
   let pending = false
-  let pendingFile: { relativePath: string; workspace: string } | undefined
+  let pendingFile: { relativePath: string; workspace?: string } | undefined
   let stopped = false
 
   function publish(file?: typeof pendingFile) {
@@ -53,7 +53,8 @@ export function activate(context: vscode.ExtensionContext) {
     if (uri.scheme !== 'file' || !folder || folder.uri.scheme !== 'file') return
     const relativePath = relative(folder.uri.fsPath, uri.fsPath).replaceAll('\\', '/')
     if (!relativePath || relativePath.split('/').includes('..') || relativePath.includes(':')) return
-    publish({ relativePath, workspace: folder.name })
+    const workspace = folder.name?.trim() || basename(folder.uri.fsPath) || undefined
+    publish({ relativePath, workspace })
   }
 
   const timer = setInterval(() => publish(), 5000)
