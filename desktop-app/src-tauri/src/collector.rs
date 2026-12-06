@@ -37,6 +37,7 @@ impl Sidecar {
         title_mode: String,
         collect_git: bool,
         screenshot_apps: Option<Vec<String>>,
+        screenshot_all_apps: Option<bool>,
     ) -> Result<Self, String> {
         let path = std::env::current_exe()
             .map_err(|error| error.to_string())?
@@ -50,6 +51,7 @@ impl Sidecar {
             .map_err(|error| format!("Unable to start collector: {error}"))?;
         let message = serde_json::json!({
             "kind": "start", "afkMinutes": afk_minutes, "titleApps": title_apps, "titleMode": title_mode, "collectGit": collect_git, "screenshotApps": screenshot_apps.unwrap_or_default(),
+            "screenshotAllApps": screenshot_all_apps.unwrap_or(false),
         });
         let stdin = child.stdin.as_mut().expect("piped stdin");
         if let Err(error) = writeln!(stdin, "{message}").and_then(|_| stdin.flush()) {
@@ -94,6 +96,7 @@ pub fn start_collection(
     title_mode: String,
     collect_git: bool,
     screenshot_apps: Option<Vec<String>>,
+    screenshot_all_apps: Option<bool>,
 ) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -105,6 +108,7 @@ pub fn start_collection(
                 title_mode,
                 collect_git,
                 screenshot_apps,
+                screenshot_all_apps,
             )?);
         }
         crate::lifecycle::show_collection_state(&app, true);
@@ -120,6 +124,7 @@ pub fn start_collection(
             title_mode,
             collect_git,
             screenshot_apps,
+            screenshot_all_apps,
         );
         Err("Foreground collection is supported on Windows.".into())
     }

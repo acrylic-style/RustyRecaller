@@ -103,6 +103,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             collect_git: bool,
             #[serde(default)]
             screenshot_apps: Vec<String>,
+            #[serde(default)]
+            screenshot_all_apps: bool,
         },
         Stop,
     }
@@ -127,6 +129,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut workspaces = HashMap::<uuid::Uuid, (Instant, HashSet<PathBuf>)>::new();
     let mut git_enabled = false;
     let mut screenshot_apps = Vec::<String>::new();
+    let mut screenshot_all_apps = false;
     let mut next_screenshot = Instant::now();
     let mut capture: Option<mpsc::Receiver<Option<serde_json::Value>>> = None;
     let mut ide = None;
@@ -140,9 +143,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 title_mode,
                 collect_git,
                 screenshot_apps: allowed_screenshots,
+                screenshot_all_apps: capture_all_apps,
             }) => {
                 git_enabled = collect_git;
                 screenshot_apps = allowed_screenshots;
+                screenshot_all_apps = capture_all_apps;
                 capture = None;
                 next_screenshot = Instant::now();
                 write_repository_interval(&mut stdout, active_repository.close(Utc::now()))?;
@@ -205,9 +210,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if capture.is_none() && Instant::now() >= next_screenshot {
             if let Some(window) = window.as_ref().filter(|window| {
-                screenshot_apps
-                    .iter()
-                    .any(|app| app.eq_ignore_ascii_case(&window.app))
+                screenshot_all_apps
+                    || screenshot_apps
+                        .iter()
+                        .any(|app| app.eq_ignore_ascii_case(&window.app))
             }) {
                 next_screenshot = Instant::now() + Duration::from_secs(60);
                 capture = Some(screenshot::begin(window.handle, window.app.clone(), now));

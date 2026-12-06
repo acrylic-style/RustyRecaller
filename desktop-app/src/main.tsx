@@ -137,7 +137,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   const [titleMode, setTitleMode] = useState<'allowList' | 'all' | 'off'>('allowList')
   const [collectGit, setCollectGit] = useState(true)
   const [screenshotApps, setScreenshotApps] = useState('')
-  const [screenshotsEnabled, setScreenshotsEnabled] = useState(false)
+  const [screenshotMode, setScreenshotMode] = useState<'off' | 'allowList' | 'all'>('off')
   const [screenshotError, setScreenshotError] = useState('')
   const [screenshotIds, setScreenshotIds] = useState<string[]>([])
   const [selectedScreenshot, setSelectedScreenshot] = useState<string>()
@@ -200,13 +200,17 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       if (!ciphertext || abort.signal.aborted) return
       const value = await decryptCollectionSettings(await collectionKey(), ciphertext)
       if (!value || typeof value !== 'object' || abort.signal.aborted) return
-      const { afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotsEnabled } = value as Record<string, unknown>
+      const { afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotMode, screenshotsEnabled } = value as Record<string, unknown>
       if (typeof afkMinutes === 'number' && Number.isInteger(afkMinutes) && afkMinutes >= 1 && afkMinutes <= 1440) setAfkMinutes(afkMinutes)
       if (typeof titleApps === 'string') setTitleApps(titleApps)
       if (titleMode === 'allowList' || titleMode === 'all' || titleMode === 'off') setTitleMode(titleMode)
       if (typeof collectGit === 'boolean') setCollectGit(collectGit)
       if (typeof screenshotApps === 'string') setScreenshotApps(screenshotApps)
-      if (typeof screenshotsEnabled === 'boolean') setScreenshotsEnabled(screenshotsEnabled)
+      if (screenshotMode === 'off' || screenshotMode === 'allowList' || screenshotMode === 'all') {
+        setScreenshotMode(screenshotMode)
+      } else if (screenshotsEnabled === true) {
+        setScreenshotMode('allowList')
+      }
     } catch (error) {
       if (!abort.signal.aborted) setStatus(readable(error))
     } finally {
@@ -215,7 +219,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   }
 
   async function toggleCollection() {
-    if (!collecting && screenshotsEnabled && !screenshotApps.split(',').some(app => app.trim())) {
+    if (!collecting && screenshotMode === 'allowList' && !screenshotApps.split(',').some(app => app.trim())) {
       setStatus('Enter at least one executable name for screenshot capture.')
       return
     }
@@ -227,14 +231,15 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         await collector.flush()
         await refresh()
       } else {
-        const ciphertext = await encryptCollectionSettings(await collectionKey(), { afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotsEnabled })
+        const ciphertext = await encryptCollectionSettings(await collectionKey(), { afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotMode })
         await invoke('set_collection_settings', { ciphertext })
         await invoke('start_collection', {
           afkMinutes,
           titleApps: titleApps.split(',').map(value => value.trim()).filter(Boolean),
           titleMode,
           collectGit,
-          screenshotApps: screenshotsEnabled ? screenshotApps.split(',').map(value => value.trim()).filter(Boolean) : [],
+          screenshotAllApps: screenshotMode === 'all',
+          screenshotApps: screenshotMode === 'allowList' ? screenshotApps.split(',').map(value => value.trim()).filter(Boolean) : [],
         })
         setCollecting(true)
       }
@@ -333,7 +338,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       void pause.then(unlisten => unlisten())
       void quitListener.then(unlisten => unlisten())
     }
-  }, [collecting, collectionBusy, accountBusy, removing, quitting, afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotsEnabled])
+  }, [collecting, collectionBusy, accountBusy, removing, quitting, afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotMode])
 
   async function updateAutostart(enabled: boolean) {
     try {
@@ -419,9 +424,16 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
               onChange={event => setCollectGit(event.target.checked)} />Collect Git changes from enabled VS Code workspaces</label>
             <label className="check"><input type="checkbox" checked={autostart} disabled={quitting}
               onChange={event => void updateAutostart(event.target.checked)} />Launch at Windows sign-in</label>
-            <label className="check"><input type="checkbox" checked={screenshotsEnabled} disabled={collecting || !settingsReady}
-              onChange={event => setScreenshotsEnabled(event.target.checked)} />Capture local screenshots of allowed apps</label>
-            {screenshotsEnabled && <label>Screenshot apps (every 60 seconds)<input placeholder="Code.exe, idea64.exe" value={screenshotApps}
+            <label>Local screenshots (every 60 seconds)<select value={screenshotMode} disabled={collecting || !settingsReady}
+              onChange={event => {
+                const mode = event.target.value
+                if (mode === 'off' || mode === 'allowList' || mode === 'all') setScreenshotMode(mode)
+              }}>
+              <option value="off">Off</option>
+              <option value="allowList">Allowlist only</option>
+              <option value="all">All apps</option>
+            </select></label>
+            {screenshotMode === 'allowList' && <label>Screenshot apps<input placeholder="Code.exe, idea64.exe" value={screenshotApps}
               disabled={collecting || !settingsReady} onChange={event => setScreenshotApps(event.target.value)} /></label>}
           </div>
         </details>

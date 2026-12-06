@@ -44,9 +44,9 @@ Both tools take `fromMs` (inclusive) and `toMs` (exclusive) as UTC Unix timestam
 
 ## Local screenshots on Windows
 
-Pause collection, open **Collection settings**, enable **Capture local screenshots
-of allowed apps**, and enter comma-separated executable names such as `Code.exe`.
-Start collection again. The collector takes a screenshot of an allowed foreground
+Pause collection and open **Collection settings → Local screenshots**. Choose
+**All apps** or choose **Allowlist only** and enter comma-separated executable
+names such as `Code.exe`. Start collection again. The collector takes a screenshot of an eligible foreground
 window when collection starts and then at most once per minute while you are
 active. Windows that cannot render a capture are skipped.
 
