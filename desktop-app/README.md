@@ -41,3 +41,21 @@ The server offers these read-only tools:
 - `search_history` returns recent events, with an optional text query and a limit of up to 100.
 
 Both tools take `fromMs` (inclusive) and `toMs` (exclusive) as UTC Unix timestamps in milliseconds.
+
+## Local screenshots on Windows
+
+Pause collection, open **Collection settings**, enable **Capture local screenshots
+of allowed apps**, and enter comma-separated executable names such as `Code.exe`.
+Start collection again. The collector takes a screenshot of an allowed foreground
+window when collection starts and then at most once per minute while you are
+active. Windows that cannot render a capture are skipped.
+
+Screenshots appear as markers on the timeline and in **Local screenshots**.
+Use the History date filters to choose a range, then delete the range, a single
+screenshot, or all screenshots from that panel. The previews are generated on
+demand. Screenshot deletion leaves the event history intact.
+
+Images are reduced to a maximum long edge of 1,920 pixels and encoded as WebP
+(WebView PNG fallback). The image and app name are encrypted before disk writes.
+The capture time is used in the local filename. Screenshots stay on this device,
+are excluded from sync and AI tools, and are removed on sign-out.

@@ -52,6 +52,10 @@ fn main() {
             storage::cursor,
             storage::apply_page,
             storage::history_events,
+            storage::list_screenshots,
+            storage::save_screenshot,
+            storage::read_screenshot,
+            storage::delete_screenshots,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run RustyRecaller");

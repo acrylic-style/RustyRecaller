@@ -24,6 +24,8 @@ function describe(event: TimelineEvent) {
     return typeof value === 'string' ? value : ''
   }
   switch (event.type) {
+    case 'local.screenshot':
+      return { lane: 'Screenshots', label: 'Screenshot', detail: '', colorKey: 'Screenshot' }
     case 'presence.interval': {
       const status = payload?.afk === true ? 'AFK' : 'Active'
       return { lane: 'Presence', label: status, detail: '', colorKey: status }
@@ -69,7 +71,7 @@ function color(key: string) {
   return `hsl(${hash % 360} 65% 72%)`
 }
 
-export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
+export function TimelinePanel({ events, onScreenshot }: { events: TimelineEvent[]; onScreenshot: (id: string) => void }) {
   const [hours, setHours] = useState(6)
   const [offset, setOffset] = useState(0)
   const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null)
@@ -133,7 +135,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
   const span = end - start
   const lanes = useMemo(() => {
     const lanes = new Map<string, { name: string; marks: {
-      id: string; left: number; width: number; label: string; detail: string; when: string; text: string; background: string
+      id: string; screenshot: boolean; left: number; width: number; label: string; detail: string; when: string; text: string; background: string
     }[] }>()
     for (const { event, start: onset, stop } of records) {
       if (onset >= end) break
@@ -147,7 +149,7 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
       const width = (Math.min(stop, end) - Math.max(onset, start)) / span * 100
       const when = timestamp.format(onset) + (stop > onset ? ' – ' + timestamp.format(stop) : '')
       row.marks.push({
-        id: event.eventId, left, width, label, detail, when,
+        id: event.eventId, screenshot: event.type === 'local.screenshot', left, width, label, detail, when,
         text: [label, detail, when].filter(Boolean).join(' · '), background: color(colorKey),
       })
     }
@@ -281,7 +283,11 @@ export function TimelinePanel({ events }: { events: TimelineEvent[] }) {
                 }}
                 onPointerLeave={() => setHover(null)}
                 onKeyDown={event => { if (event.key === 'Escape') setHover(null) }}
-                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setDetail(mark.text) }} onClick={() => { setGroupDetails([]); setDetail(mark.text) }}>
+                onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setDetail(mark.text) }} onClick={() => {
+                  setGroupDetails([])
+                  setDetail(mark.text)
+                  if (mark.screenshot) onScreenshot(mark.id)
+                }}>
                 {mark.width >= 8 ? mark.label : ''}
               </button>
               })}

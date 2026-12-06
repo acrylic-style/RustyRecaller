@@ -1,3 +1,4 @@
+import { captureTime, persistScreenshot, ScreenshotsPanel } from './screenshots.tsx'
 import { McpPanel } from './mcp-panel.tsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -135,6 +136,17 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   const [titleApps, setTitleApps] = useState('')
   const [titleMode, setTitleMode] = useState<'allowList' | 'all' | 'off'>('allowList')
   const [collectGit, setCollectGit] = useState(true)
+  const [screenshotApps, setScreenshotApps] = useState('')
+  const [screenshotsEnabled, setScreenshotsEnabled] = useState(false)
+  const [screenshotError, setScreenshotError] = useState('')
+  const [screenshotIds, setScreenshotIds] = useState<string[]>([])
+  const [selectedScreenshot, setSelectedScreenshot] = useState<string>()
+  const screenshotListVersion = useRef(0)
+  async function refreshScreenshots() {
+    const version = ++screenshotListVersion.current
+    const ids = await invoke<string[]>('list_screenshots')
+    if (!abort.signal.aborted && version === screenshotListVersion.current) setScreenshotIds(ids)
+  }
   const [collector] = useState(() => {
     let pending: Promise<void> | undefined
     let buffered: TimelineEvent[] = []
@@ -145,6 +157,17 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         const key = await importHistoryKey(bytes)
         while (buffered.length && !abort.signal.aborted) {
           const event = buffered[0]
+          if (event.type === 'local.screenshot') {
+            buffered.shift()
+            try {
+              await persistScreenshot(key, event)
+              await refreshScreenshots()
+              if (!abort.signal.aborted) setScreenshotError('')
+            } catch (error) {
+              if (!abort.signal.aborted) setScreenshotError(readable(error))
+            }
+            continue
+          }
           const ciphertext = await encryptEvent(key, event.eventId, { ...event, deviceId: session.deviceId })
           await storage.enqueue({ kind: 'add', eventId: event.eventId, operationId: event.eventId, ciphertext })
           buffered.shift()
@@ -177,11 +200,13 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       if (!ciphertext || abort.signal.aborted) return
       const value = await decryptCollectionSettings(await collectionKey(), ciphertext)
       if (!value || typeof value !== 'object' || abort.signal.aborted) return
-      const { afkMinutes, titleApps, titleMode, collectGit } = value as Record<string, unknown>
+      const { afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotsEnabled } = value as Record<string, unknown>
       if (typeof afkMinutes === 'number' && Number.isInteger(afkMinutes) && afkMinutes >= 1 && afkMinutes <= 1440) setAfkMinutes(afkMinutes)
       if (typeof titleApps === 'string') setTitleApps(titleApps)
       if (titleMode === 'allowList' || titleMode === 'all' || titleMode === 'off') setTitleMode(titleMode)
       if (typeof collectGit === 'boolean') setCollectGit(collectGit)
+      if (typeof screenshotApps === 'string') setScreenshotApps(screenshotApps)
+      if (typeof screenshotsEnabled === 'boolean') setScreenshotsEnabled(screenshotsEnabled)
     } catch (error) {
       if (!abort.signal.aborted) setStatus(readable(error))
     } finally {
@@ -190,6 +215,10 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   }
 
   async function toggleCollection() {
+    if (!collecting && screenshotsEnabled && !screenshotApps.split(',').some(app => app.trim())) {
+      setStatus('Enter at least one executable name for screenshot capture.')
+      return
+    }
     setCollectionBusy(true)
     try {
       if (collecting) {
@@ -198,13 +227,14 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         await collector.flush()
         await refresh()
       } else {
-        const ciphertext = await encryptCollectionSettings(await collectionKey(), { afkMinutes, titleApps, titleMode, collectGit })
+        const ciphertext = await encryptCollectionSettings(await collectionKey(), { afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotsEnabled })
         await invoke('set_collection_settings', { ciphertext })
         await invoke('start_collection', {
           afkMinutes,
           titleApps: titleApps.split(',').map(value => value.trim()).filter(Boolean),
           titleMode,
           collectGit,
+          screenshotApps: screenshotsEnabled ? screenshotApps.split(',').map(value => value.trim()).filter(Boolean) : [],
         })
         setCollecting(true)
       }
@@ -249,6 +279,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   useEffect(() => {
     void synchronize()
     void restoreSettings()
+    void refreshScreenshots().catch(error => setScreenshotError(readable(error)))
     void invoke<boolean>('autostart_enabled').then(setAutostart).catch(error => setStatus(readable(error)))
     const timer = window.setInterval(() => { if (!abort.signal.aborted) void synchronize() }, 15_000)
     return () => { window.clearInterval(timer) }
@@ -302,7 +333,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       void pause.then(unlisten => unlisten())
       void quitListener.then(unlisten => unlisten())
     }
-  }, [collecting, collectionBusy, accountBusy, removing, quitting, afkMinutes, titleApps, titleMode, collectGit])
+  }, [collecting, collectionBusy, accountBusy, removing, quitting, afkMinutes, titleApps, titleMode, collectGit, screenshotApps, screenshotsEnabled])
 
   async function updateAutostart(enabled: boolean) {
     try {
@@ -338,6 +369,12 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       && (!needle || (event.type + ' ' + JSON.stringify(event.payload)).toLowerCase().includes(needle)))
   }, [events, range, search])
   const filtered = useMemo(() => dateAndSearchMatches.filter(event => matchesFacets(event, facets)), [dateAndSearchMatches, facets])
+  const visibleScreenshots = useMemo(() => screenshotIds.filter(id => range
+    && captureTime(id) >= range.start && captureTime(id) < range.end), [range, screenshotIds])
+  const timelineEvents = useMemo(() => [...filtered, ...visibleScreenshots.map(id => ({
+    eventId: id, occurredAt: new Date(captureTime(id)).toISOString(),
+    type: 'local.screenshot', payload: null, deviceId: session.deviceId,
+  }))], [filtered, visibleScreenshots, session.deviceId])
   const usage = useMemo(() => appUsage(filtered, range), [filtered, range])
 
   return <section className="workspace">
@@ -382,6 +419,10 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
               onChange={event => setCollectGit(event.target.checked)} />Collect Git changes from enabled VS Code workspaces</label>
             <label className="check"><input type="checkbox" checked={autostart} disabled={quitting}
               onChange={event => void updateAutostart(event.target.checked)} />Launch at Windows sign-in</label>
+            <label className="check"><input type="checkbox" checked={screenshotsEnabled} disabled={collecting || !settingsReady}
+              onChange={event => setScreenshotsEnabled(event.target.checked)} />Capture local screenshots of allowed apps</label>
+            {screenshotsEnabled && <label>Screenshot apps (every 60 seconds)<input placeholder="Code.exe, idea64.exe" value={screenshotApps}
+              disabled={collecting || !settingsReady} onChange={event => setScreenshotApps(event.target.value)} /></label>}
           </div>
         </details>
       </section>
@@ -411,7 +452,9 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
           </div>
         </section>}
       </section>
-      <TimelinePanel key={JSON.stringify([fromDate, throughDate, search, facets])} events={filtered} />
+      <TimelinePanel key={JSON.stringify([fromDate, throughDate, search, facets])} events={timelineEvents} onScreenshot={setSelectedScreenshot} />
+      <ScreenshotsPanel ids={screenshotIds} visible={visibleScreenshots} selected={selectedScreenshot}
+        onSelect={setSelectedScreenshot} refresh={refreshScreenshots} getKey={collectionKey} captureError={screenshotError} />
       {usage.length > 0 && <details className="panel section-disclosure">
         <summary>App usage</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>

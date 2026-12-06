@@ -318,3 +318,105 @@ pub fn apply_page(storage: State<'_, Storage>, page: Page) -> Result<(), String>
 pub fn history_events(storage: State<'_, Storage>) -> Result<Vec<Change>, String> {
     storage.history(|history| history.events())
 }
+
+fn screenshot_id(id: &str) -> bool {
+    let Some((time, uuid)) = id.split_once('_') else {
+        return false;
+    };
+    time.len() == 13
+        && time.bytes().all(|byte| byte.is_ascii_digit())
+        && uuid.len() == 36
+        && uuid.bytes().enumerate().all(|(index, byte)| {
+            if [8, 13, 18, 23].contains(&index) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}
+
+impl Storage {
+    fn with_screenshots<T>(
+        &self,
+        run: impl FnOnce(&std::path::Path) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let state = self.state.lock().map_err(message)?;
+        if !matches!(*state, LocalState::Active(_)) {
+            return Err("No active history session.".into());
+        }
+        let directory = self.root.join("data").join("screenshots");
+        fs::create_dir_all(&directory).map_err(message)?;
+        run(&directory)
+    }
+}
+
+#[tauri::command]
+pub fn list_screenshots(storage: State<'_, Storage>) -> Result<Vec<String>, String> {
+    storage.with_screenshots(|directory| {
+        let mut ids = Vec::new();
+        for file in fs::read_dir(directory).map_err(message)? {
+            let file = file.map_err(message)?;
+            let name = file.file_name();
+            if let Some(id) = name.to_str().filter(|id| screenshot_id(id)) {
+                if file.file_type().map_err(message)?.is_file() {
+                    ids.push(id.to_owned());
+                }
+            }
+        }
+        ids.sort_unstable_by(|a, b| b.cmp(a));
+        Ok(ids)
+    })
+}
+
+#[tauri::command]
+pub fn save_screenshot(
+    storage: State<'_, Storage>,
+    id: String,
+    ciphertext: String,
+) -> Result<(), String> {
+    if !screenshot_id(&id) || ciphertext.is_empty() || ciphertext.len() > 16 * 1024 * 1024 {
+        return Err("Invalid screenshot.".into());
+    }
+    storage.with_screenshots(|directory| {
+        use std::io::Write;
+        let path = directory.join(id);
+        if path.exists() {
+            return Ok(());
+        }
+        // Only ciphertext enters the temporary file.
+        let temporary = directory.join("pending");
+        let result = (|| -> io::Result<()> {
+            {
+                let mut file = File::create(&temporary)?;
+                file.write_all(ciphertext.as_bytes())?;
+                file.sync_all()?;
+            }
+            fs::rename(&temporary, path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temporary);
+        }
+        result.map_err(message)
+    })
+}
+
+#[tauri::command]
+pub fn read_screenshot(storage: State<'_, Storage>, id: String) -> Result<String, String> {
+    if !screenshot_id(&id) {
+        return Err("Invalid screenshot ID.".into());
+    }
+    storage.with_screenshots(|directory| fs::read_to_string(directory.join(id)).map_err(message))
+}
+
+#[tauri::command]
+pub fn delete_screenshots(storage: State<'_, Storage>, ids: Vec<String>) -> Result<(), String> {
+    if !ids.iter().all(|id| screenshot_id(id)) {
+        return Err("Invalid screenshot ID.".into());
+    }
+    storage.with_screenshots(|directory| {
+        for id in ids {
+            remove_file(&directory.join(id))?;
+        }
+        remove_file(&directory.join("pending"))
+    })
+}

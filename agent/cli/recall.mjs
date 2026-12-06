@@ -7,13 +7,15 @@ import { join } from 'node:path'
 import { createConnection, createServer } from 'node:net'
 import { mkdtemp } from 'node:fs/promises'
 import { isSea } from 'node:sea'
+import { historyQuery, serveStdio } from './mcp.mjs'
 import { shellHooks } from './shell-hooks.mjs'
 import { authClient } from '../../desktop-app/src/auth.ts'
-import { decodeBytes, encodeBytes, encryptEvent, importHistoryKey } from '../../desktop-app/src/crypto.ts'
+import { decodeBytes, decryptEvent, encodeBytes, encryptEvent, importHistoryKey } from '../../desktop-app/src/crypto.ts'
 import { uploadPendingChanges } from '../../desktop-app/src/sync.ts'
 
 const root = join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'rustyrecaller')
 const queue = join(root, 'shell-queue')
+const archive = join(root, 'shell-history')
 const vault = join(root, 'shell-session')
 const service = 'rusty-recaller.service'
 const syncIntervalMs = 60_000
@@ -157,6 +159,7 @@ async function record(session, payload, occurredAt) {
 }
 
 async function sync({ server, token }) {
+  await privateDirectory(archive)
   const uploaded = await uploadPendingChanges(server, token, {
     async pending(limit) {
       const files = (await readdir(queue)).filter(name => entryPattern.test(name)).slice(0, limit)
@@ -171,22 +174,84 @@ async function sync({ server, token }) {
       return entries.filter(Boolean)
     },
     async acknowledge(ids) {
-      await Promise.all(ids.map(id => rm(join(queue, id + '.json'), { force: true })))
+      await Promise.all(ids.map(async id => {
+        const name = id + '.json'
+        if (!entryPattern.test(name)) throw new Error('Invalid queued event ID.')
+        try {
+          await rename(join(queue, name), join(archive, name))
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+          await access(join(archive, name))
+        }
+      }))
     },
   }, request)
   return uploaded ? 'Queued events uploaded.' : 'No events to upload.'
+}
+
+async function readCommandHistory(session, tool, args) {
+  const { fromMs, toMs, query, limit } = historyQuery(tool, args)
+  const names = (await readdir(queue)).filter(name => entryPattern.test(name))
+  const archived = await readdir(archive).catch(error => {
+    if (error.code === 'ENOENT') return []
+    throw error
+  })
+  const bytes = decodeBytes(session.historyKey)
+  let key
+  try {
+    key = await importHistoryKey(bytes)
+  } finally {
+    bytes.fill(0)
+  }
+  const counts = new Map()
+  const events = []
+  let matched = 0
+  for (const name of new Set([...names, ...archived.filter(name => entryPattern.test(name))])) {
+    const encrypted = await readFile(join(queue, name), 'utf8').catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return readFile(join(archive, name), 'utf8')
+    }).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+      return null
+    })
+    if (encrypted === null) continue
+    const id = name.slice(0, -5)
+    const entry = JSON.parse(encrypted)
+    const event = await decryptEvent(key, id, entry.ciphertext)
+    if (event?.eventId !== id || event.type !== 'shell.command' || event.deviceId !== session.deviceId) continue
+    const timestampMs = Date.parse(event.occurredAt)
+    if (!Number.isFinite(timestampMs) || timestampMs < fromMs || timestampMs >= toMs) continue
+    const { command, durationMs, exitCode } = event.payload ?? {}
+    if (typeof command !== 'string' || !namePattern.test(command)
+      || !Number.isSafeInteger(durationMs) || !Number.isInteger(exitCode)) continue
+    if (tool === 'summarize_activity') {
+      counts.set(command, (counts.get(command) ?? 0) + 1)
+      continue
+    }
+    if (!command.toLowerCase().includes(query)) continue
+    matched++
+    events.push({ timestampMs, command, durationMs, exitCode })
+    events.sort((a, b) => b.timestampMs - a.timestampMs)
+    if (events.length > limit) events.pop()
+  }
+  return tool === 'summarize_activity'
+    ? { counts: Object.fromEntries([...counts].sort((a, b) => b[1] - a[1]).slice(0, 100)), truncated: counts.size > 100 }
+    : { events, truncated: matched > limit }
 }
 
 function sessionRequest(socketPath, message) {
   return new Promise((resolve, reject) => {
     const socket = createConnection(socketPath)
     socket.setEncoding('utf8')
-    socket.setTimeout(message.kind === 'sync' ? 120_000 : message.kind === 'activate' ? 15_000 : 1500)
+    socket.setTimeout(['sync', 'mcp-call'].includes(message.kind) ? 120_000 : message.kind === 'activate' ? 15_000 : 1500)
     socket.on('timeout', () => socket.destroy(new Error('Session request timed out.')))
     socket.on('error', reject)
     socket.on('connect', () => socket.write(JSON.stringify(message) + '\n'))
     let reply = ''
-    socket.on('data', data => { reply += data })
+    socket.on('data', data => {
+      reply += data
+      if (reply.length > 131_072) socket.destroy(new Error('Service response exceeds the size limit.'))
+    })
     socket.on('end', () => {
       try {
         const result = JSON.parse(reply)
@@ -202,6 +267,8 @@ function sessionRequest(socketPath, message) {
 function collectorServer(session, all, canActivate = false) {
   let unlocking = false
   let syncing
+  let mcpApproval
+  let readingHistory = false
   function syncQueue(activeSession) {
     syncing ??= sync(activeSession).finally(() => { syncing = undefined })
     return syncing
@@ -225,7 +292,7 @@ function collectorServer(session, all, canActivate = false) {
       if (!line.endsWith('\n')) return
       socket.pause()
       try {
-        const { kind, command, started, ended, exitCode, passphrase, all: requestedAll } = JSON.parse(line)
+        const { kind, command, started, ended, exitCode, passphrase, all: requestedAll, tool, args } = JSON.parse(line)
         let message
         if (kind === 'status') {
           message = Boolean(session)
@@ -244,6 +311,22 @@ function collectorServer(session, all, canActivate = false) {
           }
         } else if (!session) {
           throw new Error('Collection is locked. Run rusty-recaller activate.')
+        } else if (kind === 'mcp-enable' && canActivate) {
+          mcpApproval = Symbol()
+        } else if (kind === 'mcp-disable' && canActivate) {
+          mcpApproval = undefined
+        } else if (kind === 'mcp-call' && canActivate) {
+          if (!mcpApproval) throw new Error('History sharing is disabled. Approve it with rusty-recaller enable-mcp.')
+          if (readingHistory) throw new Error('Another history query is running. Try again shortly.')
+          socket.setTimeout(120_000)
+          const approval = mcpApproval
+          readingHistory = true
+          try {
+            message = await readCommandHistory(session, tool, args)
+            if (approval !== mcpApproval) throw new Error('History sharing was disabled.')
+          } finally {
+            readingHistory = false
+          }
         } else if (kind === 'sync') {
           socket.setTimeout(0)
           message = await syncQueue(session)
@@ -359,14 +442,27 @@ async function shellSession(args) {
 try {
   const [action, ...args] = process.argv.slice(2)
   if (action === '--help' || action === '-h') {
-    console.log('Usage: rusty-recaller login <server-url> <handle> [allowed-command...] | install-service | uninstall-service | service-file | activate [--all] | lock | session [bash|zsh] [--all] | hooks <bash|zsh> | run <command> [args...] | sync')
+    console.log('Usage: rusty-recaller login <server-url> <handle> [allowed-command...] | install-service | uninstall-service | service-file | activate [--all] | lock | session [bash|zsh] [--all] | hooks <bash|zsh> | run <command> [args...] | sync | enable-mcp | disable-mcp | mcp')
     process.exit(0)
   }
-  if (process.platform !== 'linux' || !['login', 'run', 'sync', 'session', 'hooks', 'record', 'activate', 'lock', 'serve', 'service-file', 'install-service', 'uninstall-service'].includes(action) || (action === 'sync' && args.length)) {
+  if (process.platform !== 'linux' || !['login', 'run', 'sync', 'session', 'hooks', 'record', 'activate', 'lock', 'serve', 'service-file', 'install-service', 'uninstall-service', 'enable-mcp', 'disable-mcp', 'mcp'].includes(action) || (['sync', 'enable-mcp', 'disable-mcp', 'mcp'].includes(action) && args.length)) {
     throw new Error('Linux CLI usage: rusty-recaller --help')
   }
   const socket = process.env.RUSTY_RECALLER_SOCKET
-  if (action === 'activate' && (args.length === 0 || (args.length === 1 && args[0] === '--all'))) {
+  if (action === 'mcp') {
+    await serveStdio((tool, args) => sessionRequest(serviceSocket, { kind: 'mcp-call', tool, args }).catch(error => {
+      if (['ENOENT', 'ECONNREFUSED'].includes(error.code)) throw new Error('RustyRecaller service is stopped. Run rusty-recaller activate.')
+      throw error
+    }))
+  } else if (action === 'enable-mcp') {
+    const approval = prompt('MCP clients under your Linux user can read this device’s command history and may send results to an external AI provider. Results include command names, times, duration and exit codes. Type ENABLE to approve')
+    if (approval !== 'ENABLE') throw new Error('MCP sharing was not enabled.')
+    await sessionRequest(serviceSocket, { kind: 'mcp-enable' })
+    console.log('MCP history sharing enabled until disabled or the service stops.')
+  } else if (action === 'disable-mcp') {
+    await sessionRequest(serviceSocket, { kind: 'mcp-disable' })
+    console.log('MCP history sharing disabled.')
+  } else if (action === 'activate' && (args.length === 0 || (args.length === 1 && args[0] === '--all'))) {
     await activate(args.includes('--all'))
   } else if (action === 'lock' && !args.length) {
     systemctl('stop')

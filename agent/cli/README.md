@@ -48,7 +48,7 @@ rusty-recaller sync
 rusty-recaller lock
 ```
 
-Omit `--all` to use the allowlist. If you set a custom `XDG_STATE_HOME`, configure the same value for the user service. To remove the integration, run `rusty-recaller uninstall-service` and remove the hook-loading line from your shell startup file. The vault, event queue, and linger setting are retained.
+Omit `--all` to use the allowlist. If you set a custom `XDG_STATE_HOME`, configure the same value for the user service. To remove the integration, run `rusty-recaller uninstall-service` and remove the hook-loading line from your shell startup file. The vault, event queue, history archive, and linger setting are retained.
 
 ## Collect within a Bash or zsh session
 
@@ -85,4 +85,37 @@ Enter the vault passphrase once at the start of `session`. Running `sync` in tha
 1. If there are queued events you want to upload, run `rusty-recaller sync`, then run `exit` to end the collection session.
 2. Remove the conditional block you added to `~/.bashrc` or `~/.zshrc`. If you installed bash-preexec solely for RustyRecaller, you can remove its loading line too.
 3. Remove the binary from `PATH`. To unregister the device, revoke the Linux device from the desktop app's device settings.
-4. If you no longer need the local data, remove `shell-session` and `shell-queue` from the state directory. This also removes unsynced events.
+4. If you no longer need the local data, remove `shell-session`, `shell-queue`, and `shell-history` from the state directory. This also removes unsynced events.
+
+### Local MCP for AI clients
+
+Start and unlock the user service with `rusty-recaller activate` (or
+`rusty-recaller activate --all`). Run `rusty-recaller enable-mcp` in your
+terminal, read the sharing notice, and type `ENABLE`. The AI client must run
+as the same Linux user. It may forward tool results to an external AI provider.
+For clients that use an `mcpServers` configuration, use the absolute path to
+your binary:
+
+```json
+{
+  "mcpServers": {
+    "rusty-recaller": {
+      "command": "/home/your-user/.local/bin/rusty-recaller",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Both read-only tools take `fromMs` (inclusive) and `toMs` (exclusive) in Unix
+milliseconds. `search_history` accepts an optional command name substring
+(`query`) and a limit up to 100. `summarize_activity` returns counts by
+command name (up to 100 names). Data is limited to commands recorded on this
+Linux device. Run `rusty-recaller disable-mcp` to revoke access. Stopping
+the service or locking it also clears approval.
+
+After a successful upload, the CLI moves the encrypted event to
+`$XDG_STATE_HOME/rustyrecaller/shell-history` (default state directory
+`~/.local/state`). MCP can search both that local archive and the pending
+queue. Previously uploaded events are not backfilled. The local archive is
+independent of server-side history deletion and has no automatic expiration.

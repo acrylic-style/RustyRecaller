@@ -5,6 +5,8 @@ mod git;
 #[cfg(windows)]
 mod ide;
 #[cfg(windows)]
+mod screenshot;
+#[cfg(windows)]
 mod windows;
 
 #[cfg(any(windows, test))]
@@ -99,6 +101,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             title_apps: Vec<String>,
             title_mode: TitleMode,
             collect_git: bool,
+            #[serde(default)]
+            screenshot_apps: Vec<String>,
         },
         Stop,
     }
@@ -122,6 +126,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut repositories = HashMap::<PathBuf, git::Repository>::new();
     let mut workspaces = HashMap::<uuid::Uuid, (Instant, HashSet<PathBuf>)>::new();
     let mut git_enabled = false;
+    let mut screenshot_apps = Vec::<String>::new();
+    let mut next_screenshot = Instant::now();
+    let mut capture: Option<mpsc::Receiver<Option<serde_json::Value>>> = None;
     let mut ide = None;
     let mut next_git_poll = Instant::now();
     let mut stdout = io::stdout().lock();
@@ -132,8 +139,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 title_apps,
                 title_mode,
                 collect_git,
+                screenshot_apps: allowed_screenshots,
             }) => {
                 git_enabled = collect_git;
+                screenshot_apps = allowed_screenshots;
+                capture = None;
+                next_screenshot = Instant::now();
                 write_repository_interval(&mut stdout, active_repository.close(Utc::now()))?;
                 close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 repositories.clear();
@@ -149,6 +160,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(Command::Stop) => {
                 config = None;
+                capture = None;
                 write_repository_interval(&mut stdout, active_repository.close(Utc::now()))?;
                 close_git_intervals(&mut stdout, repositories.values_mut(), Utc::now())?;
                 repositories.clear();
@@ -177,6 +189,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_ref()
             .filter(|_| active)
             .and_then(|(_, titles, mode)| windows::foreground(titles, mode));
+        if let Some(receive) = &capture {
+            match receive.try_recv() {
+                Ok(result) => {
+                    capture = None;
+                    if let Some(image) = result.filter(|_| active) {
+                        serde_json::to_writer(&mut stdout, &image)?;
+                        writeln!(stdout)?;
+                        stdout.flush()?;
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => capture = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if capture.is_none() && Instant::now() >= next_screenshot {
+            if let Some(window) = window.as_ref().filter(|window| {
+                screenshot_apps
+                    .iter()
+                    .any(|app| app.eq_ignore_ascii_case(&window.app))
+            }) {
+                next_screenshot = Instant::now() + Duration::from_secs(60);
+                capture = Some(screenshot::begin(window.handle, window.app.clone(), now));
+            }
+        }
         let foreground = window
             .as_ref()
             .filter(|window| {

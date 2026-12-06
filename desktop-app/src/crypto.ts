@@ -104,3 +104,13 @@ export async function decryptSummary(key: CryptoKey, id: string, ciphertext: str
     await open(key, ciphertext, 'RustyRecaller/summary/v1/' + id),
   ))
 }
+
+export function encryptScreenshot(key: CryptoKey, id: string, screenshot: unknown) {
+  return seal(key, utf8.encode(JSON.stringify(screenshot)), 'RustyRecaller/screenshot/v1/' + id)
+}
+
+export async function decryptScreenshot(key: CryptoKey, id: string, ciphertext: string): Promise<unknown> {
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(
+    await open(key, ciphertext, 'RustyRecaller/screenshot/v1/' + id),
+  ))
+}
