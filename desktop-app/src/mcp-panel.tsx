@@ -1,21 +1,21 @@
+import { gitHistoryDetails } from './mcp-history.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 import type { TimelineEvent } from './timeline.ts'
 
 function sharedHistory(events: TimelineEvent[], includeNames: boolean) {
-  const fields = ['app', 'workspace', 'workTarget', 'repository', 'branch', 'command', 'endedAt', 'durationMs', 'exitCode']
-  if (includeNames) fields.push('title', 'relativePath')
+  const fields = ['app', 'command', 'endedAt', 'durationMs', 'exitCode']
+  if (includeNames) fields.push('title')
   return events.flatMap(event => {
     const timestampMs = Date.parse(event.occurredAt)
     if (!Number.isFinite(timestampMs)) return []
     const payload = event.payload as Record<string, unknown> | null
-    const details: Record<string, string> = {}
+    const { details, filePaths } = gitHistoryDetails(payload, includeNames)
     for (const key of fields) {
       const value = payload?.[key]
       if (typeof value === 'string' || typeof value === 'number') details[key] = String(value).slice(0, 512)
     }
-    if (payload?.detachedHead === true) details.branch = 'Detached HEAD'
-    return [{ timestampMs, type: event.type, details }]
+    return [{ timestampMs, type: event.type, details, filePaths }]
   })
 }
 
@@ -69,7 +69,7 @@ export function McpPanel({ events, signal }: { events: TimelineEvent[]; signal: 
         The client may send tool results to its AI provider or another external service.
         Results can include timestamps, app names, workspaces, host labels, repositories, branches, and command names.</p>
       <label><input type="checkbox" checked={includeNames} disabled={busy}
-        onChange={event => setIncludeNames(event.target.checked)} /> Include file paths and window titles</label>
+        onChange={event => setIncludeNames(event.target.checked)} /> Include opened and committed file paths and window titles</label>
       <div className="header-actions">
         <button disabled={busy} onClick={() => void toggle()}>I understand, enable MCP</button>
         <button className="quiet" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>

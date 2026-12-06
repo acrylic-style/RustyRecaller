@@ -102,30 +102,36 @@ export async function uploadPendingChanges(
   }
 }
 
+export async function* readSyncPages(
+  address: string, token: string, cursor: string | null, request: Transport, signal?: AbortSignal,
+) {
+  const endpoint = parseServerUrl(address) + '/v1/sync/changes'
+  const headers = { authorization: 'Bearer ' + token }
+  for (;;) {
+    signal?.throwIfAborted()
+    const query = new URLSearchParams({ limit: String(maxCount) })
+    if (cursor !== null) query.set('cursor', cursor)
+    const response = await request(endpoint + '?' + query, { headers, redirect: 'error', signal })
+    if (!response.ok) throw syncError(response, `Sync download failed (HTTP ${response.status}).`)
+    const page = parsePage(await syncJson(response, 'download'))
+    if (page.hasMore && cursor === page.nextCursor) throw new Error('Sync cursor did not advance.')
+    yield page
+    if (!page.hasMore) return
+    cursor = page.nextCursor
+  }
+}
+
 export function createSyncClient(
   address: string,
   token: string,
   store: SyncStore,
   request: Transport = fetch,
 ) {
-  const endpoint = parseServerUrl(address) + '/v1/sync/changes'
-  const authorization = 'Bearer ' + token
   let inFlight: Promise<void> | undefined
 
   async function download(signal?: AbortSignal) {
-    let cursor = await store.cursor()
-    for (;;) {
-      const query = new URLSearchParams({ limit: String(maxCount) })
-      if (cursor !== null) query.set('cursor', cursor)
-      const response = await request(endpoint + '?' + query, {
-        headers: { authorization }, redirect: 'error', signal,
-      })
-      if (!response.ok) throw syncError(response, `Sync download failed (HTTP ${response.status}).`)
-      const page = parsePage(await syncJson(response, 'download'))
-      if (page.hasMore && cursor === page.nextCursor) throw new Error('Sync cursor did not advance.')
+    for await (const page of readSyncPages(address, token, await store.cursor(), request, signal)) {
       await store.apply(page)
-      if (!page.hasMore) break
-      cursor = page.nextCursor
     }
   }
 

@@ -61,3 +61,8 @@ Images are reduced to a maximum long edge of 1,920 pixels and encoded as WebP
 (WebView PNG fallback). The image and app name are encrypted before disk writes.
 The capture time is used in the local filename. Screenshots stay on this device,
 are excluded from sync and AI tools, and are removed on sign-out.
+
+MCP history search supports repository names, branches, and commit IDs.
+Select **Include opened and committed file paths and window titles** when
+enabling MCP to also search and return recorded paths, including up to 20
+paths per commit.

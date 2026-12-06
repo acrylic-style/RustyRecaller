@@ -11,7 +11,8 @@ import { historyQuery, serveStdio } from './mcp.mjs'
 import { shellHooks } from './shell-hooks.mjs'
 import { authClient } from '../../desktop-app/src/auth.ts'
 import { decodeBytes, decryptEvent, encodeBytes, encryptDeviceLabel, encryptEvent, importHistoryKey } from '../../desktop-app/src/crypto.ts'
-import { uploadPendingChanges } from '../../desktop-app/src/sync.ts'
+import { gitHistoryDetails } from '../../desktop-app/src/mcp-history.ts'
+import { readSyncPages, uploadPendingChanges } from '../../desktop-app/src/sync.ts'
 
 const root = join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'rustyrecaller')
 const queue = join(root, 'shell-queue')
@@ -106,11 +107,12 @@ async function request(url, init) {
   const headers = new Headers(init.headers)
   headers.set('X-Request-Id', requestId)
   const started = performance.now()
-  const signal = AbortSignal.timeout(20_000)
+  const timeout = AbortSignal.timeout(20_000)
+  const signal = init.signal ? AbortSignal.any([timeout, init.signal]) : timeout
   try {
     return await fetch(url, { ...init, headers, signal })
   } catch (error) {
-    const reason = signal.aborted ? 'API timed out waiting for response headers' : 'API request failed before response headers'
+    const reason = timeout.aborted ? 'API timed out waiting for response headers' : 'API request failed before response headers'
     const code = error.cause?.code
     const diagnostic = typeof code === 'string' && /^(?:E[A-Z0-9_]{2,40}|UND_ERR_[A-Z0-9_]{2,40})$/.test(code) ? ` · ${code}` : ''
     throw new Error(`${reason}${diagnostic} (${init.method ?? 'GET'}, ${Math.round(performance.now() - started)} ms, request ${requestId})`)
@@ -262,6 +264,44 @@ async function readCommandHistory(session, tool, args) {
     : { events, truncated: matched > limit }
 }
 
+const gitEventTypes = new Set(['git.commit', 'git.branch_switched', 'git.branch_interval',
+  'ide.file_activated', 'ide.repository_interval'])
+
+async function readGitHistory(session, args, signal) {
+  const { fromMs, toMs, query, limit } = historyQuery('search_git_history', args)
+  const bytes = decodeBytes(session.historyKey)
+  const key = await importHistoryKey(bytes).finally(() => bytes.fill(0))
+  const events = new Map()
+  for await (const page of readSyncPages(session.server, session.token, null, request, signal)) {
+    for (const change of page.changes) {
+      signal.throwIfAborted()
+      events.delete(change.eventId)
+      if (change.kind !== 'add') continue
+      let event
+      try {
+        event = await decryptEvent(key, change.eventId, change.ciphertext)
+      } catch {
+        continue
+      }
+      if (event?.eventId !== change.eventId || event.schemaVersion !== 1 || !gitEventTypes.has(event.type)) continue
+      const timestampMs = Date.parse(event.occurredAt)
+      if (!Number.isFinite(timestampMs) || timestampMs < fromMs || timestampMs >= toMs) continue
+      const { details, filePaths } = gitHistoryDetails(event.payload, true)
+      if (query && ![event.type, ...Object.values(details), ...filePaths].some(value => value.toLowerCase().includes(query))) continue
+      events.set(change.eventId, { timestampMs, type: event.type, details, filePaths })
+    }
+  }
+  // Limit result bytes as well as event count for the Unix socket response.
+  const results = []
+  let size = 0
+  for (const event of [...events.values()].sort((a, b) => b.timestampMs - a.timestampMs).slice(0, limit)) {
+    size += Buffer.byteLength(JSON.stringify(event)) + 1
+    if (size > 96_000) break
+    results.push(event)
+  }
+  return { events: results, truncated: results.length < events.size }
+}
+
 function sessionRequest(socketPath, message) {
   return new Promise((resolve, reject) => {
     const socket = createConnection(socketPath)
@@ -315,7 +355,7 @@ function collectorServer(session, all, canActivate = false) {
       if (!line.endsWith('\n')) return
       socket.pause()
       try {
-        const { kind, command, started, ended, exitCode, passphrase, all: requestedAll, tool, args } = JSON.parse(line)
+        const { kind, command, started, ended, exitCode, passphrase, all: requestedAll, tool, args, includeSynced } = JSON.parse(line)
         let message
         if (kind === 'status') {
           message = Boolean(session)
@@ -337,7 +377,7 @@ function collectorServer(session, all, canActivate = false) {
         } else if (!session) {
           throw new Error('Collection is locked. Run rusty-recaller activate.')
         } else if (kind === 'mcp-enable' && canActivate) {
-          mcpApproval = Symbol()
+          mcpApproval = { includeSynced: includeSynced === true }
         } else if (kind === 'mcp-disable' && canActivate) {
           mcpApproval = undefined
         } else if (kind === 'mcp-call' && canActivate) {
@@ -347,7 +387,10 @@ function collectorServer(session, all, canActivate = false) {
           const approval = mcpApproval
           readingHistory = true
           try {
-            message = await readCommandHistory(session, tool, args)
+            if (tool === 'search_git_history') {
+              if (!approval.includeSynced) throw new Error('Approve synced Git and IDE history with enable-mcp --include-synced.')
+              message = await readGitHistory(session, args, AbortSignal.timeout(100_000))
+            } else message = await readCommandHistory(session, tool, args)
             if (approval !== mcpApproval) throw new Error('History sharing was disabled.')
           } finally {
             readingHistory = false
@@ -467,10 +510,11 @@ async function shellSession(args) {
 try {
   const [action, ...args] = process.argv.slice(2)
   if (action === '--help' || action === '-h') {
-    console.log('Usage: rusty-recaller login <server-url> <handle> [allowed-command...] | install-service | uninstall-service | service-file | activate [--all] | lock | session [bash|zsh] [--all] | hooks <bash|zsh> | run <command> [args...] | sync | enable-mcp | disable-mcp | mcp')
+    console.log('Usage: rusty-recaller login <server-url> <handle> [allowed-command...] | install-service | uninstall-service | service-file | activate [--all] | lock | session [bash|zsh] [--all] | hooks <bash|zsh> | run <command> [args...] | sync | enable-mcp [--include-synced] | disable-mcp | mcp')
     process.exit(0)
   }
-  if (process.platform !== 'linux' || !['login', 'run', 'sync', 'session', 'hooks', 'record', 'activate', 'lock', 'serve', 'service-file', 'install-service', 'uninstall-service', 'enable-mcp', 'disable-mcp', 'mcp'].includes(action) || (['sync', 'enable-mcp', 'disable-mcp', 'mcp'].includes(action) && args.length)) {
+  if (process.platform !== 'linux' || !['login', 'run', 'sync', 'session', 'hooks', 'record', 'activate', 'lock', 'serve', 'service-file', 'install-service', 'uninstall-service', 'enable-mcp', 'disable-mcp', 'mcp'].includes(action) || (['sync', 'disable-mcp', 'mcp'].includes(action) && args.length)
+    || (action === 'enable-mcp' && args.length && (args.length !== 1 || args[0] !== '--include-synced'))) {
     throw new Error('Linux CLI usage: rusty-recaller --help')
   }
   const socket = process.env.RUSTY_RECALLER_SOCKET
@@ -480,9 +524,11 @@ try {
       throw error
     }))
   } else if (action === 'enable-mcp') {
-    const approval = prompt('MCP clients under your Linux user can read this device’s command history and may send results to an external AI provider. Results include command names, times, duration and exit codes. Type ENABLE to approve')
+    const includeSynced = args.includes('--include-synced')
+    const sharing = includeSynced ? ' and synced Git and IDE history from all devices, including file paths' : ''
+    const approval = prompt(`MCP clients under your Linux user can read this device’s command history${sharing}. Clients may send results to an external AI provider. Type ENABLE to approve`)
     if (approval !== 'ENABLE') throw new Error('MCP sharing was not enabled.')
-    await sessionRequest(serviceSocket, { kind: 'mcp-enable' })
+    await sessionRequest(serviceSocket, { kind: 'mcp-enable', includeSynced })
     console.log('MCP history sharing enabled until disabled or the service stops.')
   } else if (action === 'disable-mcp') {
     await sessionRequest(serviceSocket, { kind: 'mcp-disable' })

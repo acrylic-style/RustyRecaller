@@ -119,3 +119,11 @@ After a successful upload, the CLI moves the encrypted event to
 `~/.local/state`). MCP can search both that local archive and the pending
 queue. Previously uploaded events are not backfilled. The local archive is
 independent of server-side history deletion and has no automatic expiration.
+
+Use `rusty-recaller enable-mcp --include-synced` to also approve
+`search_git_history`. This tool reads encrypted history from the sync API
+and decrypts it in the local service. It searches Git and IDE events from
+all syncing devices by repository, branch, or recorded file path. Commit
+results include up to 20 recorded paths per commit. The sync API must be
+reachable. The regular `search_history` and `summarize_activity` tools
+continue to use this device's local command history.

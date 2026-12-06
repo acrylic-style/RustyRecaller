@@ -24,6 +24,8 @@ pub struct Event {
     #[serde(rename = "type")]
     kind: String,
     details: BTreeMap<String, String>,
+    #[serde(default, rename = "filePaths", skip_serializing_if = "Vec::is_empty")]
+    file_paths: Vec<String>,
 }
 
 struct History {
@@ -287,6 +289,7 @@ fn call_tool(params: &Value, events: &[Event]) -> Result<Value, &'static str> {
                         || event
                             .details
                             .values()
+                            .chain(&event.file_paths)
                             .any(|value| value.to_lowercase().contains(&query))
                 })
                 .collect();
