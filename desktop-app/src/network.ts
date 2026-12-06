@@ -8,9 +8,11 @@ export async function waitForRequests() {
 
 export async function apiRequest(url: string, init: RequestInit) {
   init.signal?.throwIfAborted()
-  const request = invoke<{ status: number; body: string }>('api_request', {
+  const requestId = crypto.randomUUID()
+  const request = invoke<{ status: number; body: string; request_id: string }>('api_request', {
     request: {
       url,
+      request_id: requestId,
       method: init.method ?? 'GET',
       authorization: new Headers(init.headers).get('authorization'),
       body: init.body ?? null,
@@ -18,9 +20,9 @@ export async function apiRequest(url: string, init: RequestInit) {
   })
   pending.add(request)
   try {
-    const { status, body } = await request
+    const { status, body, request_id } = await request
     init.signal?.throwIfAborted()
-    return new Response(status === 204 || status === 205 || status === 304 ? null : body, { status })
+    return new Response(status === 204 || status === 205 || status === 304 ? null : body, { status, headers: { 'X-Request-Id': request_id || requestId } })
   } finally {
     pending.delete(request)
   }

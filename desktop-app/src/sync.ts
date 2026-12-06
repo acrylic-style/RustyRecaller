@@ -58,6 +58,19 @@ function parsePage(value: unknown): Page {
   return { changes, nextCursor, hasMore }
 }
 
+function syncError(response: Response, message: string) {
+  const id = response.headers.get('X-Request-Id')
+  return new Error(id && /^[0-9a-f-]{36}$/i.test(id) ? `${message} (request ${id})` : message)
+}
+
+async function syncJson(response: Response, operation: 'upload' | 'download') {
+  try {
+    return await response.json()
+  } catch {
+    throw syncError(response, `Unable to read sync ${operation} response (HTTP ${response.status}).`)
+  }
+}
+
 export async function uploadPendingChanges(
   address: string,
   token: string,
@@ -77,12 +90,12 @@ export async function uploadPendingChanges(
       method: 'POST', headers: { authorization, 'content-type': 'application/json' },
       redirect: 'error', body, signal,
     })
-    if (!response.ok) throw new Error(`Sync upload failed (HTTP ${response.status}).`)
-    const result = await response.json()
+    if (!response.ok) throw syncError(response, `Sync upload failed (HTTP ${response.status}, ${selected.length} operations).`)
+    const result = await syncJson(response, 'upload')
     const expected = selected.map(operation => operation.operationId)
     if (!Array.isArray(result?.accepted) || result.accepted.length !== expected.length
       || !expected.every((id, index) => id === result.accepted[index])) {
-      throw new Error('Invalid sync acknowledgment.')
+      throw syncError(response, 'Invalid sync acknowledgment.')
     }
     await store.acknowledge(expected)
     uploaded = true
@@ -107,8 +120,8 @@ export function createSyncClient(
       const response = await request(endpoint + '?' + query, {
         headers: { authorization }, redirect: 'error', signal,
       })
-      if (!response.ok) throw new Error(`Sync download failed (HTTP ${response.status}).`)
-      const page = parsePage(await response.json())
+      if (!response.ok) throw syncError(response, `Sync download failed (HTTP ${response.status}).`)
+      const page = parsePage(await syncJson(response, 'download'))
       if (page.hasMore && cursor === page.nextCursor) throw new Error('Sync cursor did not advance.')
       await store.apply(page)
       if (!page.hasMore) break

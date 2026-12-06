@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { Sql } from 'postgres'
 import { z } from 'zod'
+import { log } from './log.ts'
 import { deviceAuth, digest } from './device-auth.ts'
 import type { DeviceEnv } from './device-auth.ts'
 
@@ -17,7 +18,7 @@ class Conflict extends Error {}
 
 export function syncRoutes(db: Sql, cursorSecret: string) {
   if (encoder.encode(cursorSecret).length < 32) throw new Error('Cursor secret must be at least 32 bytes')
-  const app = new Hono<DeviceEnv>()
+  const app = new Hono<DeviceEnv & { Variables: { requestId: string } }>()
   const cursorKey = crypto.subtle.importKey(
     'raw', encoder.encode(cursorSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'],
   )
@@ -76,11 +77,16 @@ export function syncRoutes(db: Sql, cursorSecret: string) {
     if (!input.success) return c.json({ error: 'invalid_batch' }, 400)
     const account = c.get('account')
     const operations = await Promise.all(input.data.changes.map(async change => ({ change, hash: await digest(JSON.stringify(change)) })))
+    const requestId = c.get('requestId')
+    const started = Date.now()
+    const operationsCount = operations.length
+    log('info', 'sync_upload_waiting_for_lock', { requestId, operationsCount })
     try {
       const accepted = await db.begin(async tx => {
         // Serialize writes per account so readers cannot advance past an uncommitted sequence.
         const [locked] = await tx`SELECT id FROM accounts WHERE id = ${account} FOR UPDATE`
         if (!locked) return false
+        log('info', 'sync_upload_lock_acquired', { requestId, operationsCount, durationMs: Date.now() - started })
         const [device] = await tx`SELECT id FROM devices WHERE token_hash = ${c.get('tokenHash')} AND revoked_at IS NULL`
         if (!device) return false
         for (const { change, hash } of operations) {
@@ -110,6 +116,7 @@ export function syncRoutes(db: Sql, cursorSecret: string) {
       if (error instanceof Conflict) return c.json({ error: 'operation_conflict' }, 409)
       throw error
     }
+    log('info', 'sync_upload_committed', { requestId, operationsCount, durationMs: Date.now() - started })
     return c.json({ accepted: input.data.changes.map(change => change.operationId) })
   })
 

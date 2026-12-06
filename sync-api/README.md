@@ -106,3 +106,15 @@ Device host names are encrypted on the client with the account history key.
 The sync API stores only the encrypted device label. Apply the database
 migrations before deploying an updated Worker. Older devices appear by ID
 until an updated client publishes their label.
+
+### Diagnosing a canceled sync
+
+Match the client's request ID to `requestId` in Worker logs. A
+`sync_request_started` entry is emitted before device authentication.
+For uploads, `sync_upload_waiting_for_lock` marks the start of the database
+transaction attempt, `sync_upload_lock_acquired` includes elapsed time to
+acquire the account lock, and `sync_upload_committed` confirms the transaction
+finished. The final `http_request` entry includes status and duration when a
+response is generated. Upload diagnostics include a batch count rather than
+event data. `http_request_failed` includes a recognized database or connection
+error code when available.

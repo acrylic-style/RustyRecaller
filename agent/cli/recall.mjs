@@ -101,7 +101,21 @@ async function loadSession(passphrase) {
   }
 }
 
-const request = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(20_000) })
+async function request(url, init) {
+  const requestId = randomUUID()
+  const headers = new Headers(init.headers)
+  headers.set('X-Request-Id', requestId)
+  const started = performance.now()
+  const signal = AbortSignal.timeout(20_000)
+  try {
+    return await fetch(url, { ...init, headers, signal })
+  } catch (error) {
+    const reason = signal.aborted ? 'API timed out waiting for response headers' : 'API request failed before response headers'
+    const code = error.cause?.code
+    const diagnostic = typeof code === 'string' && /^(?:E[A-Z0-9_]{2,40}|UND_ERR_[A-Z0-9_]{2,40})$/.test(code) ? ` · ${code}` : ''
+    throw new Error(`${reason}${diagnostic} (${init.method ?? 'GET'}, ${Math.round(performance.now() - started)} ms, request ${requestId})`)
+  }
+}
 
 async function login([server, handle, ...allowed]) {
   if (!server || !handle || allowed.some(name => !namePattern.test(name))) {
@@ -285,8 +299,8 @@ function collectorServer(session, all, canActivate = false) {
 
   function autoSync() {
     if (!session || syncing) return
-    void syncQueue(session).catch(() => {
-      console.error('Automatic sync failed. Queued events will be retried.')
+    void syncQueue(session).catch(error => {
+      console.error('Automatic sync failed:', error.message)
     })
   }
 
