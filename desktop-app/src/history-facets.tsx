@@ -28,17 +28,19 @@ export function matchesFacets(event: TimelineEvent, selections: FacetSelections)
   })
 }
 
-export function HistoryFacets({ events, selections, onChange, disabled }: {
+export function HistoryFacets({ events, selections, onChange, disabled, deviceLabels }: {
   events: TimelineEvent[]
   selections: FacetSelections
   onChange: (value: FacetSelections) => void
   disabled: boolean
+  deviceLabels: Record<string, string>
 }) {
   const options = useMemo(() => axes.map(([axis, label]) => {
     const values = new Map<string, string>()
     for (const event of events) {
       const { key, label } = facet(event, axis)
-      values.set(key, label)
+      values.set(key, axis === 'device' && key.startsWith('value:') && deviceLabels[label]
+        ? `${deviceLabels[label]} · ${label.slice(0, 8)}` : label)
     }
     for (const selected of selections[axis] ?? []) {
       if (!values.has(selected)) {

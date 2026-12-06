@@ -7,9 +7,11 @@ import type { StoredSession } from './storage.ts'
 
 type Device = { id: string; createdAt: string; current: boolean }
 
-export function AccountPanel({ session, onDeleted, onBusy }: {
+export function AccountPanel({ session, onDeleted, onBusy, deviceLabels, loadDevices }: {
   session: StoredSession
   onDeleted: () => Promise<void>
+  deviceLabels: Record<string, string>
+  loadDevices: () => Promise<Device[]>
   onBusy: (busy: boolean) => void
 }) {
   const [devices, setDevices] = useState<Device[]>()
@@ -36,7 +38,7 @@ export function AccountPanel({ session, onDeleted, onBusy }: {
   }
 
   async function refreshDevices() {
-    setDevices((await client.listDevices(session.token)).devices)
+    setDevices(await loadDevices())
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -73,7 +75,7 @@ export function AccountPanel({ session, onDeleted, onBusy }: {
       <button disabled={busy} onClick={() => void run(refreshDevices)}>Load signed-in devices</button>
     </div>
     {devices && <ul>{devices.map(device => <li key={device.id}>
-      <span>{device.current ? 'This device' : device.id} · {new Date(device.createdAt).toLocaleString()}</span>
+      <span>{deviceLabels[device.id] || device.id}{device.current ? ' (This device)' : deviceLabels[device.id] ? ' · ' + device.id.slice(0, 8) : ''} · {new Date(device.createdAt).toLocaleString()}</span>
       {!device.current && <button className="quiet" disabled={busy} onClick={() => void run(async () => {
         await client.revokeDevice(session.token, device.id)
         await refreshDevices()

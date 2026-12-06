@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { createRoot } from 'react-dom/client'
 import { authClient } from './auth.ts'
-import { decodeBytes, decryptCollectionSettings, decryptEvent, encryptCollectionSettings, encryptEvent, encodeBytes, generateSecretKey, importHistoryKey } from './crypto.ts'
+import { decodeBytes, decryptDeviceLabel, encryptDeviceLabel, decryptCollectionSettings, decryptEvent, encryptCollectionSettings, encryptEvent, encodeBytes, generateSecretKey, importHistoryKey } from './crypto.ts'
 import { apiRequest, waitForRequests } from './network.ts'
 import { storage } from './storage.ts'
 import type { StoredSession } from './storage.ts'
@@ -113,6 +113,7 @@ function SignIn({ onSession }: { onSession: (session: StoredSession) => void }) 
 
 function Workspace({ session, onLogout }: { session: StoredSession; onLogout: () => void }) {
   const [events, setEvents] = useState<TimelineEvent[]>([])
+  const [deviceLabels, setDeviceLabels] = useState<Record<string, string>>({})
   const [search, setSearch] = useState('')
   const historyCache = useRef(new Map<string, CachedEvent>())
   const refreshVersion = useRef(0)
@@ -192,6 +193,33 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
     } finally {
       bytes.fill(0)
     }
+  }
+
+  async function refreshDeviceLabels() {
+    const host = await invoke<string | null>('local_device_name').catch(() => null)
+    const local = host?.trim().slice(0, 255)
+    if (local && !abort.signal.aborted) setDeviceLabels(labels => ({ ...labels, [session.deviceId]: local }))
+    const client = authClient(session.server, apiRequest)
+    const { devices } = await client.listDevices(session.token)
+    if (abort.signal.aborted) return devices
+    const key = await collectionKey()
+    const labels: Record<string, string> = {}
+    for (const device of devices) {
+      if (!device.encryptedLabel) continue
+      try {
+        labels[device.id] = await decryptDeviceLabel(key, device.id, device.encryptedLabel)
+      } catch {
+        // A corrupt label should not hide the device.
+      }
+    }
+    if (local && !abort.signal.aborted) {
+      if (labels[session.deviceId] !== local) {
+        await client.setDeviceLabel(session.token, await encryptDeviceLabel(key, session.deviceId, local)).catch(() => {})
+      }
+      labels[session.deviceId] = local
+    }
+    if (!abort.signal.aborted) setDeviceLabels(labels)
+    return devices
   }
 
   async function restoreSettings() {
@@ -284,6 +312,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
   useEffect(() => {
     void synchronize()
     void restoreSettings()
+    void refreshDeviceLabels().catch(() => {})
     void refreshScreenshots().catch(error => setScreenshotError(readable(error)))
     void invoke<boolean>('autostart_enabled').then(setAutostart).catch(error => setStatus(readable(error)))
     const timer = window.setInterval(() => { if (!abort.signal.aborted) void synchronize() }, 15_000)
@@ -449,7 +478,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
           <label>Through<input type="date" value={throughDate} disabled={!!deleteSelection.length}
             onChange={event => setThroughDate(event.target.value)} /></label>
         </div>
-        <HistoryFacets events={dateAndSearchMatches} selections={facets} onChange={setFacets} disabled={!!deleteSelection.length} />
+        <HistoryFacets deviceLabels={deviceLabels} events={dateAndSearchMatches} selections={facets} onChange={setFacets} disabled={!!deleteSelection.length} />
         {!range && <p role="alert">The end date must be on or after the start date.</p>}
         <div className="results-bar">
           <span aria-live="polite"><strong>{filtered.length.toLocaleString()}</strong> {hasFilters ? 'matching events' : 'total events'}</span>
@@ -476,7 +505,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
       </details>}
       <McpPanel events={events} signal={abort.signal} />
       <SummaryPanel events={events} session={session} signal={abort.signal} />
-      <AccountPanel session={session} onDeleted={logout} onBusy={setAccountBusy} />
+      <AccountPanel deviceLabels={deviceLabels} loadDevices={refreshDeviceLabels} session={session} onDeleted={logout} onBusy={setAccountBusy} />
     </>}
     {status && <p role="status">{status}</p>}
   </section>

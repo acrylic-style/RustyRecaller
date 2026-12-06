@@ -126,11 +126,22 @@ export function authRoutes(db: Sql, serverSetup: string, backupRetentionDays: nu
 
   app.get('/devices', authenticate, async c => {
     const devices = await db`
-      SELECT id, created_at AS "createdAt", (token_hash = ${c.get('tokenHash')}) AS current
+      SELECT id, created_at AS "createdAt", encrypted_label AS "encryptedLabel", (token_hash = ${c.get('tokenHash')}) AS current
       FROM devices WHERE account_id = ${c.get('account')} AND revoked_at IS NULL
       ORDER BY created_at DESC, id
     `
     return c.json({ devices })
+  })
+
+  app.post('/devices/current/label', authenticate, async c => {
+    const input = z.object({ encryptedLabel: encoded }).safeParse(await c.req.json().catch(() => null))
+    if (!input.success) return c.json({ error: 'invalid_device_label' }, 400)
+    const rows = await db`
+      UPDATE devices SET encrypted_label = ${input.data.encryptedLabel}
+      WHERE account_id = ${c.get('account')} AND token_hash = ${c.get('tokenHash')} AND revoked_at IS NULL
+      RETURNING id
+    `
+    return rows.length ? c.json({ ok: true }) : c.json({ error: 'unauthorized' }, 401)
   })
 
   app.post('/devices/:id/revoke', authenticate, async c => {

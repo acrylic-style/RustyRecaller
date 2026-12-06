@@ -101,3 +101,8 @@ docker compose --env-file .env -f compose.dev.yaml logs -f api
 ```
 
 If the built-in AI provider returns a 502, find the `ai_summary_failed` entry with the same `requestId` displayed in the UI. The `reason` distinguishes upstream HTTP errors, connection failures, timeouts, invalid response formats, and invalid references. When available, the log also includes the upstream status, request ID, and a recognized error code (`upstreamErrorCode`). For Workers, use Wrangler's live tail. Application logs exclude summary text, credentials, and upstream error bodies. BYOK and on-device models connect directly to the provider from the desktop app.
+
+Device host names are encrypted on the client with the account history key.
+The sync API stores only the encrypted device label. Apply the database
+migrations before deploying an updated Worker. Older devices appear by ID
+until an updated client publishes their label.

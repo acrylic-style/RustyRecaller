@@ -64,7 +64,11 @@ export function authClient(address: string, request: Transport = fetch) {
         headers: { authorization: 'Bearer ' + token }, redirect: 'error',
       })
       if (!response.ok) throw new Error(`Device list failed (HTTP ${response.status}).`)
-      return response.json() as Promise<{ devices: { id: string; createdAt: string; current: boolean }[] }>
+      return response.json() as Promise<{ devices: { id: string; createdAt: string; current: boolean; encryptedLabel?: string | null }[] }>
+    },
+
+    async setDeviceLabel(token: string, encryptedLabel: string) {
+      await post('devices/current/label', { encryptedLabel }, token)
     },
 
     async revokeDevice(token: string, id: string) {

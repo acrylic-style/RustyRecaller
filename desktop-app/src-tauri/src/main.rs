@@ -8,6 +8,11 @@ mod storage;
 
 use tauri::Manager;
 
+#[tauri::command]
+fn local_device_name() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok().filter(|name| !name.trim().is_empty())
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -25,6 +30,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            local_device_name,
             mcp::enable_mcp,
             mcp::disable_mcp,
             mcp::update_mcp_history,

@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync } from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
 import { access, link, lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir, constants } from 'node:os'
+import { homedir, hostname, constants } from 'node:os'
 import { join } from 'node:path'
 import { createConnection, createServer } from 'node:net'
 import { mkdtemp } from 'node:fs/promises'
@@ -10,7 +10,7 @@ import { isSea } from 'node:sea'
 import { historyQuery, serveStdio } from './mcp.mjs'
 import { shellHooks } from './shell-hooks.mjs'
 import { authClient } from '../../desktop-app/src/auth.ts'
-import { decodeBytes, decryptEvent, encodeBytes, encryptEvent, importHistoryKey } from '../../desktop-app/src/crypto.ts'
+import { decodeBytes, decryptEvent, encodeBytes, encryptDeviceLabel, encryptEvent, importHistoryKey } from '../../desktop-app/src/crypto.ts'
 import { uploadPendingChanges } from '../../desktop-app/src/sync.ts'
 
 const root = join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'rustyrecaller')
@@ -119,6 +119,7 @@ async function login([server, handle, ...allowed]) {
   const { rawHistoryKey, ...session } = await client.login(handle, prompt('Account password'), prompt('Secret Key'))
   try {
     await saveSession({ ...session, historyKey: encodeBytes(rawHistoryKey), allowed }, passphrase)
+    await publishDeviceLabel(session, rawHistoryKey).catch(() => {})
   } catch (error) {
     await client.revokeDevice(session.token, session.deviceId).catch(() => {})
     throw error
@@ -126,6 +127,14 @@ async function login([server, handle, ...allowed]) {
     rawHistoryKey.fill(0)
   }
   console.log('Linux device registered.')
+}
+
+async function publishDeviceLabel(session, bytes) {
+  const label = hostname().trim().slice(0, 255)
+  if (!label) return
+  const client = authClient(session.server, request)
+  const key = await importHistoryKey(bytes)
+  await client.setDeviceLabel(session.token, await encryptDeviceLabel(key, session.deviceId, label))
 }
 
 async function run([command, ...args]) {
@@ -306,6 +315,8 @@ function collectorServer(session, all, canActivate = false) {
             all = requestedAll
             message = 'Collection activated.'
             autoSync()
+            const bytes = decodeBytes(session.historyKey)
+            void publishDeviceLabel(session, bytes).catch(() => {}).finally(() => bytes.fill(0))
           } finally {
             unlocking = false
           }

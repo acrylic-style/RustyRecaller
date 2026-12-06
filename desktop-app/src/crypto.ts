@@ -114,3 +114,13 @@ export async function decryptScreenshot(key: CryptoKey, id: string, ciphertext: 
     await open(key, ciphertext, 'RustyRecaller/screenshot/v1/' + id),
   ))
 }
+
+export function encryptDeviceLabel(key: CryptoKey, id: string, label: string) {
+  return seal(key, utf8.encode(label), 'RustyRecaller/device-label/v1/' + id)
+}
+
+export async function decryptDeviceLabel(key: CryptoKey, id: string, ciphertext: string) {
+  return new TextDecoder('utf-8', { fatal: true }).decode(
+    await open(key, ciphertext, 'RustyRecaller/device-label/v1/' + id),
+  )
+}
