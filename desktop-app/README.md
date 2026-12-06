@@ -50,8 +50,10 @@ names such as `Code.exe`. Start collection again. The collector takes a screensh
 window when collection starts and then at most once per minute while you are
 active. Windows that cannot render a capture are skipped.
 
-Screenshots appear as markers on the timeline and in **Local screenshots**.
-Use the History date filters to choose a range, then delete the range, a single
+Open a marker in the **Screenshots** timeline lane to preview the image.
+A grouped marker opens its newest image. Use **Older screenshot** and
+**Newer screenshot** to move within the selected dates. The **Local screenshots**
+controls below the timeline manage deletion. Use the History date filters to choose a range, then delete the range, a single
 screenshot, or all screenshots from that panel. The previews are generated on
 demand. Screenshot deletion leaves the event history intact.
 

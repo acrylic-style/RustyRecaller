@@ -109,3 +109,9 @@ a { color: var(--accent); }
 .history-facets > details { border: 1px solid var(--divider); border-radius: 6px; padding: 6px 10px; }
 .history-facets summary { cursor: pointer; }
 .history-facet-options { max-width: min(20rem, 65vw); max-height: 12rem; overflow: auto; overflow-wrap: anywhere; }
+
+.timeline-mark[aria-current="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  z-index: 1;
+}

@@ -464,9 +464,12 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
           </div>
         </section>}
       </section>
-      <TimelinePanel key={JSON.stringify([fromDate, throughDate, search, facets])} events={timelineEvents} onScreenshot={setSelectedScreenshot} />
-      <ScreenshotsPanel ids={screenshotIds} visible={visibleScreenshots} selected={selectedScreenshot}
-        onSelect={setSelectedScreenshot} refresh={refreshScreenshots} getKey={collectionKey} captureError={screenshotError} />
+      <TimelinePanel key={JSON.stringify([fromDate, throughDate, search, facets])}
+        events={timelineEvents} onScreenshot={setSelectedScreenshot} selectedScreenshot={selectedScreenshot}>
+        <ScreenshotsPanel ids={screenshotIds} visible={visibleScreenshots}
+          selected={selectedScreenshot && visibleScreenshots.includes(selectedScreenshot) ? selectedScreenshot : undefined}
+          onSelect={setSelectedScreenshot} refresh={refreshScreenshots} getKey={collectionKey} captureError={screenshotError} />
+      </TimelinePanel>
       {usage.length > 0 && <details className="panel section-disclosure">
         <summary>App usage</summary>
         <ul>{usage.map(([app, duration]) => <li key={app}>{app} · {Math.floor(duration / 3_600_000)}h {Math.floor(duration / 60_000) % 60}m {Math.floor(duration / 1000) % 60}s</li>)}</ul>

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -71,7 +72,12 @@ function color(key: string) {
   return `hsl(${hash % 360} 65% 72%)`
 }
 
-export function TimelinePanel({ events, onScreenshot }: { events: TimelineEvent[]; onScreenshot: (id: string) => void }) {
+export function TimelinePanel({ events, onScreenshot, selectedScreenshot, children }: {
+  events: TimelineEvent[]
+  onScreenshot: (id: string) => void
+  selectedScreenshot?: string
+  children?: ReactNode
+}) {
   const [hours, setHours] = useState(6)
   const [offset, setOffset] = useState(0)
   const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null)
@@ -267,13 +273,22 @@ export function TimelinePanel({ events, onScreenshot }: { events: TimelineEvent[
               {[...groups.values()].map(group => {
                 const mark = group[0]
                 if (group.length > 1) return <button
-                  key={mark.id} className="timeline-mark timeline-group" aria-label={group.length + ' events · show details'}
+                  key={mark.id} className="timeline-mark timeline-group"
+                  aria-label={mark.screenshot ? `${group.length} screenshots · open newest` : group.length + ' events · show details'}
+                  aria-current={mark.screenshot && group.some(item => item.id === selectedScreenshot) ? 'true' : undefined}
                   style={{ left: mark.left + '%' }}
-                  onClick={() => { setDetail(''); setGroupDetails(group.map(event => event.text)) }}>
+                  onClick={() => {
+                    setDetail('')
+                    if (mark.screenshot) {
+                      setGroupDetails([])
+                      onScreenshot(group[group.length - 1].id)
+                    } else setGroupDetails(group.map(event => event.text))
+                  }}>
                   {group.length}
                 </button>
                 return <button
                 key={mark.id} className="timeline-mark" aria-label={mark.text}
+                aria-current={mark.screenshot && mark.id === selectedScreenshot ? 'true' : undefined}
                 style={{ left: mark.left + '%', width: `max(3px, ${mark.width}%)`, background: mark.background }}
                 onPointerEnter={event => {
                   if (event.pointerType === 'touch' || drag.current?.moved) return
@@ -319,5 +334,6 @@ export function TimelinePanel({ events, onScreenshot }: { events: TimelineEvent[
       </ul>}
       {detail && <p className="timeline-detail" role="status">{detail}</p>}
     </>}
+    {children}
   </section>
 }

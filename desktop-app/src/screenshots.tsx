@@ -41,7 +41,7 @@ export function ScreenshotsPanel({ ids, visible, selected, onSelect, refresh, ge
   getKey: () => Promise<CryptoKey>
   captureError: string
 }) {
-  const [count, setCount] = useState(30)
+  const selectedIndex = selected ? visible.indexOf(selected) : -1
   const [preview, setPreview] = useState<{ id: string; url: string; app: string }>()
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
@@ -100,17 +100,14 @@ export function ScreenshotsPanel({ ids, visible, selected, onSelect, refresh, ge
       </figure>}
       {!error && preview?.id !== selected && <p role="status">Loading screenshot…</p>}
       <div className="header-actions">
+        <button className="quiet" disabled={selectedIndex < 0 || selectedIndex + 1 >= visible.length}
+          onClick={() => onSelect(visible[selectedIndex + 1])}>Older screenshot</button>
+        <button className="quiet" disabled={selectedIndex <= 0}
+          onClick={() => onSelect(visible[selectedIndex - 1])}>Newer screenshot</button>
         <button className="quiet" onClick={() => onSelect(undefined)}>Close preview</button>
         <button className="quiet" disabled={deleting} onClick={() => void remove([selected])}>Delete this screenshot</button>
       </div>
     </div>}
-    {!!visible.length && <details>
-      <summary>Browse screenshots</summary>
-      <ul>{visible.slice(0, count).map(id => <li key={id}>
-        <button className="quiet" onClick={() => onSelect(id)}>{dateTime.format(captureTime(id))}</button>
-      </li>)}</ul>
-      {count < visible.length && <button className="quiet" onClick={() => setCount(count + 30)}>Show more</button>}
-    </details>}
     {(error || captureError) && <p role="alert">{error || captureError}</p>}
   </section>
 }
