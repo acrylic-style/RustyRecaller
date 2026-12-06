@@ -4,6 +4,7 @@ use reqwest::{header, redirect::Policy, Client, Method, Url};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
+const SYNC_UPLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
 
 pub fn client() -> reqwest::Result<Client> {
@@ -54,6 +55,7 @@ pub async fn api_request(
         path if path.starts_with("/v1/ai/") => "/v1/ai/*",
         _ => "API",
     };
+    let sync_upload = method == Method::POST && route == "/v1/sync/changes";
     let target = format!("{method} {route}");
     let mut request_id = request.request_id;
     let describe = |reason: &str, id: &str| {
@@ -65,6 +67,9 @@ pub async fn api_request(
     let mut outgoing = client
         .request(method, url)
         .header("X-Request-Id", request_id.as_str());
+    if sync_upload {
+        outgoing = outgoing.timeout(SYNC_UPLOAD_TIMEOUT);
+    }
     if let Some(authorization) = request.authorization {
         outgoing = outgoing.header(header::AUTHORIZATION, authorization);
     }

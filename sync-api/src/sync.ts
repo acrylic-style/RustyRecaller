@@ -84,30 +84,63 @@ export function syncRoutes(db: Sql, cursorSecret: string) {
     try {
       const accepted = await db.begin(async tx => {
         // Serialize writes per account so readers cannot advance past an uncommitted sequence.
-        const [locked] = await tx`SELECT id FROM accounts WHERE id = ${account} FOR UPDATE`
+        const [locked] = await tx<{ sequence: string }[]>`
+          SELECT sequence::text FROM accounts WHERE id = ${account} FOR UPDATE
+        `
         if (!locked) return false
         log('info', 'sync_upload_lock_acquired', { requestId, operationsCount, durationMs: Date.now() - started })
         const [device] = await tx`SELECT id FROM devices WHERE token_hash = ${c.get('tokenHash')} AND revoked_at IS NULL`
         if (!device) return false
+
+        const operationIds = [...new Set(operations.map(({ change }) => change.operationId))]
+        const eventIds = [...new Set(operations.map(({ change }) => change.eventId))]
+        const storedOperations = await tx<{ operation_id: string; digest: string }[]>`
+          SELECT operation_id, digest FROM sync_operations
+          WHERE account_id = ${account} AND operation_id IN ${tx(operationIds)}
+        `
+        type EventState = { event_id: string; kind: string; ciphertext: string | null }
+        const storedEvents = await tx<EventState[]>`
+          SELECT event_id, kind, ciphertext FROM sync_events
+          WHERE account_id = ${account} AND event_id IN ${tx(eventIds)}
+        `
+        const digests = new Map(storedOperations.map(row => [row.operation_id, row.digest]))
+        const events = new Map(storedEvents.map(row => [row.event_id, row]))
+        const newOperations: { account_id: string; operation_id: string; digest: string }[] = []
+        const changedEvents = new Map<string, EventState & { account_id: string; sequence: string }>()
+        let sequence = BigInt(locked.sequence)
+
+        // Replay in request order, including operations targeting the same event.
+        // Only the final state of each event is visible after the transaction commits.
         for (const { change, hash } of operations) {
-          const [previous] = await tx`SELECT digest FROM sync_operations WHERE account_id = ${account} AND operation_id = ${change.operationId}`
-          if (previous) {
-            if (previous.digest !== hash) throw new Conflict()
+          const previous = digests.get(change.operationId)
+          if (previous !== undefined) {
+            if (previous !== hash) throw new Conflict()
             continue
           }
-          const [event] = await tx`SELECT kind, ciphertext FROM sync_events WHERE account_id = ${account} AND event_id = ${change.eventId}`
+          const event = events.get(change.eventId)
           if (change.kind === 'add' && event && (event.kind !== 'add' || event.ciphertext !== change.ciphertext)) throw new Conflict()
           if (!event || (change.kind === 'delete' && event.kind !== 'delete')) {
-            const [counter] = await tx`UPDATE accounts SET sequence = sequence + 1 WHERE id = ${account} RETURNING sequence`
-            const ciphertext = change.kind === 'add' ? change.ciphertext : null
-            await tx`
-              INSERT INTO sync_events (account_id, event_id, sequence, kind, ciphertext)
-              VALUES (${account}, ${change.eventId}, ${counter.sequence}, ${change.kind}, ${ciphertext})
-              ON CONFLICT (account_id, event_id) DO UPDATE
-              SET sequence = EXCLUDED.sequence, kind = EXCLUDED.kind, ciphertext = EXCLUDED.ciphertext
-            `
+            sequence += 1n
+            const next = {
+              account_id: account, event_id: change.eventId, sequence: sequence.toString(),
+              kind: change.kind, ciphertext: change.kind === 'add' ? change.ciphertext : null,
+            }
+            events.set(change.eventId, next)
+            changedEvents.set(change.eventId, next)
           }
-          await tx`INSERT INTO sync_operations VALUES (${account}, ${change.operationId}, ${hash})`
+          digests.set(change.operationId, hash)
+          newOperations.push({ account_id: account, operation_id: change.operationId, digest: hash })
+        }
+        if (changedEvents.size) {
+          await tx`UPDATE accounts SET sequence = ${sequence.toString()} WHERE id = ${account}`
+          await tx`
+            INSERT INTO sync_events ${tx([...changedEvents.values()], 'account_id', 'event_id', 'sequence', 'kind', 'ciphertext')}
+            ON CONFLICT (account_id, event_id) DO UPDATE
+            SET sequence = EXCLUDED.sequence, kind = EXCLUDED.kind, ciphertext = EXCLUDED.ciphertext
+          `
+        }
+        if (newOperations.length) {
+          await tx`INSERT INTO sync_operations ${tx(newOperations, 'account_id', 'operation_id', 'digest')}`
         }
         return true
       })
