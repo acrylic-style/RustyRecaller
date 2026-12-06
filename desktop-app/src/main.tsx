@@ -465,7 +465,7 @@ function Workspace({ session, onLogout }: { session: StoredSession; onLogout: ()
         </section>}
       </section>
       <TimelinePanel key={JSON.stringify([fromDate, throughDate, search, facets])}
-        events={timelineEvents} onScreenshot={setSelectedScreenshot} selectedScreenshot={selectedScreenshot}>
+        events={timelineEvents} through={range?.end} onScreenshot={setSelectedScreenshot} selectedScreenshot={selectedScreenshot}>
         <ScreenshotsPanel ids={screenshotIds} visible={visibleScreenshots}
           selected={selectedScreenshot && visibleScreenshots.includes(selectedScreenshot) ? selectedScreenshot : undefined}
           onSelect={setSelectedScreenshot} refresh={refreshScreenshots} getKey={collectionKey} captureError={screenshotError} />

@@ -72,14 +72,22 @@ function color(key: string) {
   return `hsl(${hash % 360} 65% 72%)`
 }
 
-export function TimelinePanel({ events, onScreenshot, selectedScreenshot, children }: {
+export function TimelinePanel({ events, onScreenshot, selectedScreenshot, through, children }: {
   events: TimelineEvent[]
   onScreenshot: (id: string) => void
   selectedScreenshot?: string
+  through?: number
   children?: ReactNode
 }) {
   const [hours, setHours] = useState(6)
   const [offset, setOffset] = useState(0)
+  const [now, setNow] = useState(Date.now)
+  const [pagingAnchor, setPagingAnchor] = useState<number>()
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null)
   const [selection, setSelection] = useState<{ left: number; right: number } | null>(null)
   const axis = useRef<HTMLDivElement>(null)
@@ -99,9 +107,8 @@ export function TimelinePanel({ events, onScreenshot, selectedScreenshot, childr
       window.removeEventListener('resize', close)
     }
   }, [hover])
-  const { records, first, last, devices } = useMemo(() => {
+  const { records, first, devices } = useMemo(() => {
     let first = Infinity
-    let last = -Infinity
     const devices = new Set<string | undefined>()
     const records = events.map(event => {
       const start = Date.parse(event.occurredAt)
@@ -109,7 +116,6 @@ export function TimelinePanel({ events, onScreenshot, selectedScreenshot, childr
       const end = typeof endValue === 'string' ? Date.parse(endValue) : NaN
       const stop = Number.isFinite(end) && end > start ? end : start
       first = Math.min(first, start)
-      last = Math.max(last, stop)
       devices.add(event.deviceId)
       return { event, start, stop }
     }).sort((a, b) => a.start - b.start)
@@ -129,10 +135,11 @@ export function TimelinePanel({ events, onScreenshot, selectedScreenshot, childr
       lastBranch.set(key, record)
       return true
     })
-    return { records: merged, first, last, devices }
+    return { records: merged, first, devices }
   }, [events])
   const presetSpan = hours * HOUR
-  const latestEnd = Math.ceil((last + 1) / presetSpan) * presetSpan
+  const liveEnd = Math.min(now, through ?? Infinity)
+  const latestEnd = pagingAnchor ?? liveEnd
   const maxOffset = Math.max(0, Math.ceil((latestEnd - first) / presetSpan) - 1)
   const earliestStart = latestEnd - (maxOffset + 1) * presetSpan
   const page = Math.min(offset, maxOffset)
@@ -170,6 +177,8 @@ export function TimelinePanel({ events, onScreenshot, selectedScreenshot, childr
     setHover(null)
     setZoom(null)
     setOffset(nextPage)
+    setPagingAnchor(nextPage > 0 ? latestEnd : undefined)
+    if (nextPage === 0) setNow(Date.now())
   }
 
   function startPan(event: PointerEvent<HTMLDivElement>) {
@@ -243,7 +252,7 @@ export function TimelinePanel({ events, onScreenshot, selectedScreenshot, childr
           setHours(Number(event.target.value))
           showPage(0)
         }}>
-          <option value={0.25}>15 minutes</option><option value={1}>1 hour</option><option value={6}>6 hours</option><option value={24}>24 hours</option>
+          <option value={0.25}>Last 15 minutes</option><option value={1}>Last hour</option><option value={6}>Last 6 hours</option><option value={24}>Last 24 hours</option>
         </select></label>
         <nav className="inline-actions" aria-label="Timeline time window">
           {zoom && <button className="quiet" onClick={() => showPage(page)}>Reset zoom</button>}
