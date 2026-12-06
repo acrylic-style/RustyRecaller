@@ -9,7 +9,7 @@ Bring VS Code file switches and Git activity into your RustyRecaller Desktop tim
 3. Run **RustyRecaller: Enable File and Git Tracking for This Workspace** from the Command Palette.
 4. Switch between files in the workspace. File switches appear in the workspace's VS Code timeline lane. If Git collection is enabled in Desktop, the collector also tracks branch switches and commits in repositories it discovers in the workspace.
 
-To stop tracking a workspace, run **RustyRecaller: Disable File and Git Tracking for This Workspace**. If you previously installed the extension as `rustyrecaller.rustyrecaller`, uninstall that copy and enable tracking again under the new extension ID, `acrylic-style.rustyrecaller`.
+To stop tracking a workspace, run **RustyRecaller: Disable File and Git Tracking for This Workspace**.
 
 ## Remote SSH
 
